@@ -15,6 +15,8 @@ const PUZZLE_FILL = 0.8;       // 完成サイズが盤面に占める割合
 const TAP_MAX_MOVE = 6;        // タップ判定の最大移動量(px)
 const TAP_MAX_MS = 300;        // タップ判定の最大時間(ms)
 const GHOST_OPACITY = 0.5;     // ヒント（完成図）の濃さ
+const TAB_REACH = 1.25;        // 凸部の最大張り出し（tabSize 比、実形状は約1.19）
+const EDGE_BLEED = 0.75;       // ピース縁の塗り足し幅(px)
 const MAX_DPR = 2;
 const UI_FONT = "-apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Helvetica Neue', 'Noto Sans JP', sans-serif";             // 描画解像度の上限（iPad の負荷対策）
 const STORAGE_KEY = 'jigsaw-settings';
@@ -40,12 +42,10 @@ const ui = {
     status: $('status'),
     toolbar: $('toolbar'),
     toggleToolbar: $('toggleToolbar'),
-    modal: $('completeModal'),
-    completeImage: $('completeImage'),
+    completeBar: $('completeBar'),
     clearTime: $('clearTime'),
     clearPieces: $('clearPieces'),
     playAgainBtn: $('playAgainBtn'),
-    closeModalBtn: $('closeModalBtn'),
 };
 
 // ===== State =====
@@ -66,6 +66,8 @@ let renderOrder = [];      // 描画順（後ろほど手前）
 let nextGroupId = 0;
 
 let gameActive = false;
+let gameImage = null;      // プレイ中のパズルの元画像
+let completeView = null;   // 完成表示のアニメーション状態 { start, from }
 let dragging = null;       // { groupId, pointerId, lastX, lastY, startX, startY, startTime, moved }
 let staticLayer = null;    // ドラッグ中に動かないピースを焼き込んだキャンバス
 let renderRequested = false;
@@ -134,8 +136,7 @@ function init() {
     });
 
     // モーダル
-    ui.playAgainBtn.addEventListener('click', () => { hideModal(); startGame(); });
-    ui.closeModalBtn.addEventListener('click', hideModal);
+    ui.playAgainBtn.addEventListener('click', startGame);
 
     // ポインタ操作（マウス・タッチ・ペンを統一）
     canvas.addEventListener('pointerdown', onPointerDown);
@@ -402,7 +403,9 @@ function drawEdge(path, sx, sy, len, dir, type) {
 function startGame() {
     if (!image) return;
 
-    hideModal();
+    completeView = null;
+    ui.completeBar.hidden = true;
+    gameImage = image;
     if (gameImageSrc && gameImageSrc !== imageSrc && gameImageSrc.startsWith('blob:')) {
         URL.revokeObjectURL(gameImageSrc);
     }
@@ -452,7 +455,9 @@ function createPieces() {
     renderOrder = [];
     nextGroupId = 0;
 
-    const pad = 1; // 輪郭線の欠け防止
+    // 凸部は辺から tabSize の約1.19倍まで張り出すため、先端が欠けないよう余白を取る
+    const ext = tabSize * TAB_REACH;
+    const pad = ext - tabSize + 2; // 張り出し + 縁の塗り足し分の余白
     const offW = pieceW + tabSize * 2 + pad * 2;
     const offH = pieceH + tabSize * 2 + pad * 2;
     const scale = boardImage.width / puzzleW;
@@ -472,10 +477,10 @@ function createPieces() {
             octx.save();
             octx.clip(path);
             // 画像の範囲外を参照しないよう、切り出し範囲をクランプ（Safari 対策）
-            const x0 = Math.max(0, c * pieceW - tabSize);
-            const y0 = Math.max(0, r * pieceH - tabSize);
-            const x1 = Math.min(puzzleW, (c + 1) * pieceW + tabSize);
-            const y1 = Math.min(puzzleH, (r + 1) * pieceH + tabSize);
+            const x0 = Math.max(0, c * pieceW - ext);
+            const y0 = Math.max(0, r * pieceH - ext);
+            const x1 = Math.min(puzzleW, (c + 1) * pieceW + ext);
+            const y1 = Math.min(puzzleH, (r + 1) * pieceH + ext);
             const destX = x0 - (c * pieceW - tabSize);
             const destY = y0 - (r * pieceH - tabSize);
             octx.drawImage(boardImage,
@@ -483,17 +488,17 @@ function createPieces() {
                 destX, destY, x1 - x0, y1 - y0);
             octx.restore();
 
-            // 輪郭線とハイライトで立体感を出す
-            octx.lineWidth = 1.2;
-            octx.strokeStyle = 'rgba(0, 0, 0, 0.45)';
-            octx.stroke(path);
-            octx.save();
-            octx.clip(path);
-            octx.translate(0.8, 0.8);
-            octx.lineWidth = 1;
-            octx.strokeStyle = 'rgba(255, 255, 255, 0.25)';
-            octx.stroke(path);
-            octx.restore();
+            // 縁を絵柄の続きで少し外側まで塗り足す（アンチエイリアスによる継ぎ目の透けを防ぐ）
+            const ptn = octx.createPattern(boardImage, 'no-repeat');
+            if (ptn && ptn.setTransform) {
+                ptn.setTransform(new DOMMatrix()
+                    .translate(-(c * pieceW - tabSize), -(r * pieceH - tabSize))
+                    .scale(1 / scale));
+                octx.lineWidth = EDGE_BLEED * 2;
+                octx.lineJoin = 'round';
+                octx.strokeStyle = ptn;
+                octx.stroke(path);
+            }
 
             const gid = nextGroupId++;
             pieces.push({ id, row: r, col: c, x: 0, y: 0, rotation: 0, groupId: gid, path, off, offW, offH, pad });
@@ -569,9 +574,9 @@ function render() {
         ctx.drawImage(staticLayer, 0, 0);
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         const ids = groups.get(dragging.groupId);
-        const withShadow = ids && ids.size <= 40;
-        for (const id of renderOrder) {
-            if (ids && ids.has(id)) drawPiece(ctx, pieces[id], withShadow, true);
+        if (ids) {
+            const list = renderOrder.filter((id) => ids.has(id)).map((id) => pieces[id]);
+            drawPieceList(ctx, list, ids.size <= 40 ? SHADOW_LIFTED : null);
         }
         return;
     }
@@ -588,6 +593,11 @@ function drawScene(c, excludeIds) {
         return;
     }
 
+    if (completeView && gameImage) {
+        drawCompleteView(c);
+        return;
+    }
+
     if (settings.ghost && boardImage) {
         const o = puzzleOrigin();
         c.save();
@@ -599,9 +609,28 @@ function drawScene(c, excludeIds) {
         c.strokeRect(o.x, o.y, puzzleW, puzzleH);
     }
 
+    // つながったグループごとにまとめて描く（グループ内のつなぎ目に影を落とさない）
+    let run = [];
     for (const id of renderOrder) {
         if (excludeIds && excludeIds.has(id)) continue;
-        drawPiece(c, pieces[id], true, false);
+        const p = pieces[id];
+        if (run.length && run[0].groupId !== p.groupId) {
+            drawPieceList(c, run, SHADOW_RESTING);
+            run = [];
+        }
+        run.push(p);
+    }
+    if (run.length) drawPieceList(c, run, SHADOW_RESTING);
+}
+
+const SHADOW_RESTING = { color: 'rgba(0, 0, 0, 0.35)', blur: 4, x: 1.5, y: 1.5 };
+const SHADOW_LIFTED = { color: 'rgba(0, 0, 0, 0.5)', blur: 10, x: 3, y: 4 };
+
+// 1回目: 影付きで描く。2回目: 影なしで上書きし、グループ内に落ちた影を消す
+function drawPieceList(c, list, shadow) {
+    for (const p of list) drawPiece(c, p, shadow);
+    if (shadow && list.length > 1) {
+        for (const p of list) drawPiece(c, p, null);
     }
 }
 
@@ -655,7 +684,7 @@ function isDarkColor(hex) {
     return lum < 140;
 }
 
-function drawPiece(c, p, withShadow, highlight) {
+function drawPiece(c, p, shadow) {
     c.save();
     if (p.rotation !== 0) {
         const cx = p.x + pieceW / 2;
@@ -664,11 +693,11 @@ function drawPiece(c, p, withShadow, highlight) {
         c.rotate((p.rotation * Math.PI) / 180);
         c.translate(-cx, -cy);
     }
-    if (withShadow) {
-        c.shadowColor = highlight ? 'rgba(0, 0, 0, 0.5)' : 'rgba(0, 0, 0, 0.35)';
-        c.shadowBlur = highlight ? 10 : 4;
-        c.shadowOffsetX = highlight ? 3 : 1.5;
-        c.shadowOffsetY = highlight ? 4 : 1.5;
+    if (shadow) {
+        c.shadowColor = shadow.color;
+        c.shadowBlur = shadow.blur;
+        c.shadowOffsetX = shadow.x;
+        c.shadowOffsetY = shadow.y;
     }
     c.drawImage(p.off, p.x - tabSize - p.pad, p.y - tabSize - p.pad, p.offW, p.offH);
     c.restore();
@@ -974,24 +1003,75 @@ function onComplete() {
     ui.timer.textContent = formatTime(timerElapsed);
     ui.shuffleBtn.disabled = true;
 
-    // 完成位置（中央・回転なし）へ揃える
+    // 完成位置（中央・回転なし）へ揃え、そこから絵を盤面いっぱいに拡大して見せる
     const o = puzzleOrigin();
     for (const p of pieces) {
         p.x = o.x + p.col * pieceW;
         p.y = o.y + p.row * pieceH;
         p.rotation = 0;
     }
-    render();
+    completeView = { start: performance.now(), from: { x: o.x, y: o.y, w: puzzleW, h: puzzleH } };
+    animateComplete();
     playCompleteSound();
 
-    ui.completeImage.src = gameImageSrc;
     ui.clearTime.textContent = formatTime(timerElapsed);
     ui.clearPieces.textContent = pieces.length;
-    setTimeout(() => ui.modal.classList.add('show'), 600);
+    ui.status.hidden = true;
+    setTimeout(() => { if (completeView) ui.completeBar.hidden = false; }, 450);
 }
 
-function hideModal() {
-    ui.modal.classList.remove('show');
+const COMPLETE_ANIM_MS = 700;
+
+function animateComplete() {
+    render();
+    if (completeView && performance.now() - completeView.start < COMPLETE_ANIM_MS) {
+        requestAnimationFrame(animateComplete);
+    }
+}
+
+// 完成画像を盤面に収まる最大サイズで配置する（下部の完成バーの分は空ける）
+function completeTargetRect() {
+    const marginX = 24, top = 20, bottom = 92;
+    const aw = Math.max(1, viewW - marginX * 2);
+    const ah = Math.max(1, viewH - top - bottom);
+    const s = Math.min(aw / gameImage.width, ah / gameImage.height);
+    const w = gameImage.width * s;
+    const h = gameImage.height * s;
+    return { x: (viewW - w) / 2, y: top + (ah - h) / 2, w, h };
+}
+
+function drawCompleteView(c) {
+    const t = Math.min(1, (performance.now() - completeView.start) / COMPLETE_ANIM_MS);
+    const e = 1 - Math.pow(1 - t, 3); // ease-out
+    const a = completeView.from;
+    const b = completeTargetRect();
+    const x = a.x + (b.x - a.x) * e;
+    const y = a.y + (b.y - a.y) * e;
+    const w = a.w + (b.w - a.w) * e;
+    const h = a.h + (b.h - a.h) * e;
+    const r = 14 * e;
+
+    c.save();
+    c.shadowColor = 'rgba(0, 0, 0, 0.4)';
+    c.shadowBlur = 36 * e;
+    c.shadowOffsetY = 12 * e;
+    roundRectPath(c, x, y, w, h, r);
+    c.fillStyle = '#000';
+    c.fill();
+    c.restore();
+
+    c.save();
+    roundRectPath(c, x, y, w, h, r);
+    c.clip();
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(gameImage, x, y, w, h);
+    c.restore();
+}
+
+function roundRectPath(c, x, y, w, h, r) {
+    c.beginPath();
+    if (c.roundRect) c.roundRect(x, y, w, h, r);
+    else c.rect(x, y, w, h);
 }
 
 // ===== ページ内ダイアログ・通知（alert / confirm は埋め込み環境で使えないことがあるため） =====
