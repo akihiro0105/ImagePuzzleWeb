@@ -149,6 +149,14 @@ function init() {
     canvas.addEventListener('pointerup', onPointerUp);
     canvas.addEventListener('pointercancel', onPointerUp);
     canvas.addEventListener('lostpointercapture', onPointerUp);
+    // 指を離した通知がキャンバスに届かなかった場合（画面端のジェスチャーや埋め込み表示など）でも、
+    // 掴んだままの状態が残って以後の操作を受け付けなくならないようにする
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerUp);
+    window.addEventListener('blur', cancelDrag);
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) cancelDrag();
+    });
     canvas.addEventListener('contextmenu', (e) => e.preventDefault());
     // 古い iOS でのスクロール・バウンス対策
     canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
@@ -665,6 +673,7 @@ function scatterPieces() {
 // つながりを保ったまま、各グループを盤面内のランダムな位置へ
 function shuffleGroups() {
     if (!gameActive) return;
+    cancelDrag();
     if (!settings.rotation) resetRotations();
     const margin = tabSize + 6;
     for (const [gid, ids] of groups) {
@@ -895,7 +904,13 @@ function hitTest(x, y) {
 }
 
 function onPointerDown(e) {
-    if (!gameActive || dragging) return;
+    if (!gameActive) return;
+    if (dragging) {
+        // 最初の指（isPrimary）で新しく触れた = 前の指はもう離れているのに終了の通知が来なかった。
+        // 残っている掴み状態を終わらせてから、新しい操作を受け付ける
+        if (!e.isPrimary || e.pointerId === dragging.pointerId && e.pointerType !== 'mouse') return;
+        cancelDrag();
+    }
     if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
 
     const pos = canvasPos(e);
@@ -913,6 +928,17 @@ function onPointerDown(e) {
         return;
     }
 
+    try {
+        startDrag(e, piece, pos);
+    } catch (err) {
+        // 途中で失敗しても掴み状態を残さない
+        dragging = null;
+        canvas.classList.remove('dragging');
+        throw err;
+    }
+}
+
+function startDrag(e, piece, pos) {
     dragging = {
         groupId: piece.groupId,
         pointerId: e.pointerId,
@@ -949,11 +975,27 @@ function onPointerMove(e) {
         dragging.moved = true;
     }
 
-    for (const id of groups.get(dragging.groupId)) {
+    const ids = groups.get(dragging.groupId);
+    if (!ids) {
+        cancelDrag();
+        return;
+    }
+    for (const id of ids) {
         pieces[id].x += dx;
         pieces[id].y += dy;
     }
     scheduleRender();
+}
+
+// 掴んでいるピースを、その場で離したことにする
+function cancelDrag() {
+    if (!dragging) return;
+    const d = dragging;
+    dragging = null;
+    canvas.classList.remove('dragging');
+    try { canvas.releasePointerCapture(d.pointerId); } catch (_) { /* 無視 */ }
+    if (groups.has(d.groupId)) afterMove(d.groupId);
+    else render();
 }
 
 function onPointerUp(e) {
@@ -968,7 +1010,8 @@ function onPointerUp(e) {
     if (isTap && settings.rotation && d.pointerType !== 'mouse' && e.type === 'pointerup') {
         rotateGroup(d.groupId);
     }
-    afterMove(d.groupId);
+    if (groups.has(d.groupId)) afterMove(d.groupId);
+    else render();
 }
 
 function afterMove(groupId) {
