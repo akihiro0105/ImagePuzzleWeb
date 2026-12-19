@@ -24,7 +24,6 @@ const ctx = canvas.getContext('2d');
 const board = $('board');
 const ui = {
     pasteBtn: $('pasteBtn'),
-    pasteArea: $('pasteArea'),
     difficulty: $('difficulty'),
     pieceInfo: $('pieceInfo'),
     startBtn: $('startBtn'),
@@ -255,22 +254,14 @@ function noImageMessage() {
         : '画像データが見つかりません。画像を右クリック→「画像をコピー」してから貼り付けてください。';
 }
 
-// クリップボードの画像を取り出す（Ctrl+V / ⌘V / 長押しペースト）
+// クリップボードの画像を取り出す（「画像を貼り付け」ボタン / Ctrl+V / ⌘V）
 function setupPaste() {
     document.addEventListener('paste', (e) => {
         const file = extractImageFile(e.clipboardData);
-        const toPasteArea = e.target === ui.pasteArea;
-        if (file) {
-            e.preventDefault();
-            loadImageFile(file, '貼り付けた画像を読み込みました');
-        } else if (toPasteArea || !(e.target instanceof HTMLInputElement)) {
-            e.preventDefault();
-            showToast(noImageMessage(), 6000);
-        }
-        if (toPasteArea) ui.pasteArea.blur();
+        e.preventDefault();
+        if (file) loadImageFile(file, '貼り付けた画像を読み込みました');
+        else showToast(noImageMessage(), 6000);
     });
-    // 貼り付け欄には文字を入れない（iPad の長押しペースト用の受け口）
-    ui.pasteArea.addEventListener('input', () => { ui.pasteArea.value = ''; });
 
     ui.pasteBtn.addEventListener('click', pasteFromClipboard);
 }
@@ -286,12 +277,13 @@ async function pasteFromClipboard() {
                 return;
             }
         }
-        showToast('クリップボードに画像がありません。');
+        showToast(noImageMessage(), 6000);
     } catch (_) {
-        const mac = /Mac|iPhone|iPad/.test(navigator.platform) || navigator.maxTouchPoints > 1;
+        // 読み取りが許可されなかった場合など
+        const mac = /Mac|iPhone|iPad/.test(navigator.platform);
         showToast(navigator.maxTouchPoints > 1
-            ? '「ここに貼り付け」欄を長押しして「ペースト」を選んでください。'
-            : `${mac ? '⌘' : 'Ctrl'}+V で画像を貼り付けてください。`);
+            ? 'クリップボードを読み取れませんでした。表示される「ペースト」を押して許可してください。'
+            : `クリップボードを読み取れませんでした。${mac ? '⌘' : 'Ctrl'}+V で貼り付けてください。`, 6000);
     }
 }
 
@@ -628,10 +620,7 @@ function drawIdleScreen(c) {
     } else {
         c.fillStyle = '#aaa';
         c.font = '18px sans-serif';
-        const key = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
-        c.fillText(navigator.maxTouchPoints > 1
-            ? 'コピーした画像を「ここに貼り付け」欄に貼り付けてください'
-            : `コピーした画像を ${key} で貼り付けてください`, viewW / 2, viewH / 2);
+        c.fillText('画像をコピーして「画像を貼り付け」を押してください', viewW / 2, viewH / 2);
     }
 }
 
