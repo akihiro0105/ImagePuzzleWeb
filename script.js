@@ -1,847 +1,1165 @@
-class JigsawPuzzle {
-    constructor() {
-        this.canvas = document.getElementById('puzzleCanvas');
-        this.ctx = this.canvas.getContext('2d');
-        this.image = null;
-        this.cols = 4;
-        this.rows = 4;
-        this.targetPieces = 24;
-        this.pieces = [];
-        this.groups = [];
-        this.timerInterval = null;
-        this.startTime = null;
-        this.isPlaying = false;
-        this.pieceWidth = 0;
-        this.pieceHeight = 0;
-        this.tabSize = 0;
-        this.draggedGroup = null;
-        this.dragOffset = { x: 0, y: 0 };
-        this.hintShowing = false;
-        this.totalConnections = 0;
-        this.currentConnections = 0;
-        this.snapDistance = 25;
+'use strict';
 
-        this.initElements();
-        this.initEventListeners();
-        this.setViewportHeight();
-        this.resizeCanvas();
+// =====================================================================
+// ジグソーパズル
+//   - 画像（ファイル / URL / ドラッグ＆ドロップ）からパズルを生成
+//   - 画像の縦横比に合わせて分割数を自動計算
+//   - 近くの正しいピースへ自動スナップし、グループとして移動
+//   - ヒント（完成図の重ね表示）、回転モード、効果音、背景色、全画面
+//   - マウス / タッチ / Apple Pencil を Pointer Events で統一処理
+// =====================================================================
+
+const TAB_RATIO = 0.22;        // ピース短辺に対する凸部の大きさ
+const SNAP_RATIO = 0.22;       // ピース短辺に対するスナップ距離
+const PUZZLE_FILL = 0.8;       // 完成サイズが盤面に占める割合
+const TAP_MAX_MOVE = 6;        // タップ判定の最大移動量(px)
+const TAP_MAX_MS = 300;        // タップ判定の最大時間(ms)
+const GHOST_OPACITY = 0.5;     // ヒント（完成図）の濃さ
+const TAB_REACH = 1.25;        // 凸部の最大張り出し（tabSize 比、実形状は約1.19）
+const EDGE_BLEED = 0.75;       // ピース縁の塗り足し幅(px)
+const MAX_DPR = 2;
+const UI_FONT = "-apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Helvetica Neue', 'Noto Sans JP', sans-serif";             // 描画解像度の上限（iPad の負荷対策）
+const STORAGE_KEY = 'jigsaw-settings';
+
+// ===== DOM =====
+const $ = (id) => document.getElementById(id);
+const canvas = $('gameCanvas');
+const ctx = canvas.getContext('2d');
+const board = $('board');
+const ui = {
+    pasteBtn: $('pasteBtn'),
+    difficulty: $('difficulty'),
+    startBtn: $('startBtn'),
+    shuffleBtn: $('shuffleBtn'),
+    ghostToggle: $('ghostToggle'),
+    rotationToggle: $('rotationToggle'),
+    soundToggle: $('soundToggle'),
+    bgColor: $('bgColor'),
+    fullscreenBtn: $('fullscreenBtn'),
+    timer: $('timer'),
+    progress: $('progress'),
+    progressBar: $('progressBar'),
+    status: $('status'),
+    toolbar: $('toolbar'),
+    toggleToolbar: $('toggleToolbar'),
+    completeBar: $('completeBar'),
+    clearTime: $('clearTime'),
+    clearPieces: $('clearPieces'),
+    playAgainBtn: $('playAgainBtn'),
+};
+
+// ===== State =====
+let viewW = 0, viewH = 0, dpr = 1;
+let image = null;          // 読み込んだ元画像
+let imageSrc = '';         // 読み込み中の画像のURL
+let gameImageSrc = '';     // プレイ中のパズルの画像URL（完成モーダル用）
+let imageObjectUrl = null; // ローカルファイル・貼り付け画像の ObjectURL
+let boardImage = null;     // 完成サイズに縮小した画像（ピース切り出し・ヒント用）
+
+let cols = 0, rows = 0;
+let pieceW = 0, pieceH = 0, tabSize = 0;
+let puzzleW = 0, puzzleH = 0;
+
+let pieces = [];           // { id, row, col, x, y, rotation, groupId, path, off }
+let groups = new Map();    // groupId -> Set<pieceId>
+let renderOrder = [];      // 描画順（後ろほど手前）
+let nextGroupId = 0;
+
+let gameActive = false;
+let gameImage = null;      // プレイ中のパズルの元画像
+let completeView = null;   // 完成表示のアニメーション状態 { start, from }
+let dragging = null;       // { groupId, pointerId, lastX, lastY, startX, startY, startTime, moved }
+let staticLayer = null;    // ドラッグ中に動かないピースを焼き込んだキャンバス
+let renderRequested = false;
+
+let timerStart = 0;
+let timerElapsed = 0;
+let timerInterval = null;
+
+let audioCtx = null;
+
+const settings = {
+    difficulty: '48',
+    ghost: false,
+    rotation: false,
+    sound: true,
+    bgColor: '#2c2c2e',
+};
+
+// =====================================================================
+// 初期化
+// =====================================================================
+function init() {
+    loadSettings();
+    applySettingsToUI();
+
+    if (!(document.fullscreenEnabled || document.webkitFullscreenEnabled)) {
+        ui.fullscreenBtn.style.display = 'none'; // iPhone Safari など
     }
 
-    setViewportHeight() {
-        // Fix for iOS Safari viewport height issue
-        const vh = window.innerHeight * 0.01;
-        document.documentElement.style.setProperty('--vh', `${vh}px`);
-    }
+    // 画像
+    setupDragAndDrop();
+    setupPaste();
 
-    initElements() {
-        this.imageInput = document.getElementById('imageInput');
-        this.difficultySelect = document.getElementById('difficulty');
-        this.pieceInfoDisplay = document.getElementById('pieceInfo');
-        this.startBtn = document.getElementById('startBtn');
-        this.shuffleBtn = document.getElementById('shuffleBtn');
-        this.hintBtn = document.getElementById('hintBtn');
-        this.timerDisplay = document.getElementById('timer');
-        this.connectedCountDisplay = document.getElementById('connectedCount');
-        this.totalConnectionsDisplay = document.getElementById('totalConnections');
-        this.completeModal = document.getElementById('completeModal');
-        this.completeImage = document.getElementById('completeImage');
-        this.clearTimeDisplay = document.getElementById('clearTime');
-        this.playAgainBtn = document.getElementById('playAgainBtn');
-    }
-
-    initEventListeners() {
-        this.imageInput.addEventListener('change', (e) => this.handleImageSelect(e));
-        this.difficultySelect.addEventListener('change', () => {
-            this.targetPieces = parseInt(this.difficultySelect.value);
-            this.updatePieceInfo();
-        });
-        this.startBtn.addEventListener('click', () => this.startGame());
-        this.shuffleBtn.addEventListener('click', () => this.shufflePieces());
-        this.hintBtn.addEventListener('click', () => this.toggleHint());
-        this.playAgainBtn.addEventListener('click', () => this.resetGame());
-
-        // Mouse events
-        this.canvas.addEventListener('mousedown', (e) => this.handleMouseDown(e));
-        this.canvas.addEventListener('mousemove', (e) => this.handleMouseMove(e));
-        this.canvas.addEventListener('mouseup', (e) => this.handleMouseUp(e));
-        this.canvas.addEventListener('mouseleave', (e) => this.handleMouseUp(e));
-
-        // Touch events (with passive: false for iOS Safari)
-        this.canvas.addEventListener('touchstart', (e) => this.handleTouchStart(e), { passive: false });
-        this.canvas.addEventListener('touchmove', (e) => this.handleTouchMove(e), { passive: false });
-        this.canvas.addEventListener('touchend', (e) => this.handleTouchEnd(e), { passive: false });
-        this.canvas.addEventListener('touchcancel', (e) => this.handleTouchEnd(e), { passive: false });
-
-        // Pointer events (for Apple Pencil and stylus support)
-        this.canvas.addEventListener('pointerdown', (e) => this.handlePointerDown(e));
-        this.canvas.addEventListener('pointermove', (e) => this.handlePointerMove(e));
-        this.canvas.addEventListener('pointerup', (e) => this.handlePointerUp(e));
-        this.canvas.addEventListener('pointercancel', (e) => this.handlePointerUp(e));
-        this.canvas.addEventListener('pointerleave', (e) => this.handlePointerUp(e));
-
-        window.addEventListener('resize', () => {
-            this.setViewportHeight();
-            this.resizeCanvas();
-        });
-        window.addEventListener('orientationchange', () => {
-            setTimeout(() => {
-                this.setViewportHeight();
-                this.resizeCanvas();
-            }, 100);
-        });
-    }
-
-    resizeCanvas() {
-        const container = this.canvas.parentElement;
-        // Use the full container size
-        this.canvas.width = container.clientWidth;
-        this.canvas.height = container.clientHeight;
-        if (this.isPlaying) {
-            this.render();
-        }
-    }
-
-    handleImageSelect(event) {
-        const file = event.target.files[0];
-        if (file && file.type.startsWith('image/')) {
-            const reader = new FileReader();
-            reader.onload = (e) => {
-                this.image = new Image();
-                this.image.onload = () => {
-                    this.updatePieceInfo();
-                    this.startBtn.disabled = false;
-                };
-                this.image.src = e.target.result;
-            };
-            reader.readAsDataURL(file);
-        }
-    }
-
-    // Calculate optimal grid dimensions based on image aspect ratio and target piece count
-    calculateGridDimensions() {
-        if (!this.image) return;
-
-        const imgWidth = this.image.width;
-        const imgHeight = this.image.height;
-        const aspectRatio = imgWidth / imgHeight;
-
-        // We want: cols * rows ≈ targetPieces
-        // And: cols / rows ≈ aspectRatio (so pieces are square)
-        // From these: cols ≈ sqrt(targetPieces * aspectRatio)
-        //             rows ≈ sqrt(targetPieces / aspectRatio)
-
-        let cols = Math.round(Math.sqrt(this.targetPieces * aspectRatio));
-        let rows = Math.round(Math.sqrt(this.targetPieces / aspectRatio));
-
-        // Ensure at least 2x2
-        cols = Math.max(2, cols);
-        rows = Math.max(2, rows);
-
-        // Fine-tune to get closer to target while keeping pieces square
-        const pieceAspect = (imgWidth / cols) / (imgHeight / rows);
-
-        // If pieces are too wide, add more columns
-        // If pieces are too tall, add more rows
-        if (pieceAspect > 1.2 && cols * rows < this.targetPieces * 1.5) {
-            cols++;
-        } else if (pieceAspect < 0.8 && cols * rows < this.targetPieces * 1.5) {
-            rows++;
-        }
-
-        this.cols = cols;
-        this.rows = rows;
-    }
-
-    updatePieceInfo() {
-        if (!this.image) {
-            this.pieceInfoDisplay.textContent = '-';
+    // ゲーム操作
+    ui.difficulty.addEventListener('change', () => {
+        settings.difficulty = ui.difficulty.value;
+        saveSettings();
+        updatePieceInfo();
+    });
+    ui.startBtn.addEventListener('click', () => {
+        if (gameActive && groups.size < pieces.length) {
+            showConfirm('進行中のパズルを破棄して新しく始めますか？', startGame);
             return;
         }
+        startGame();
+    });
+    ui.shuffleBtn.addEventListener('click', shuffleGroups);
 
-        this.targetPieces = parseInt(this.difficultySelect.value);
-        this.calculateGridDimensions();
-        const totalPieces = this.cols * this.rows;
-        this.pieceInfoDisplay.textContent = `${this.cols}×${this.rows} = ${totalPieces}ピース`;
-    }
-
-    startGame() {
-        if (!this.image) return;
-
-        this.targetPieces = parseInt(this.difficultySelect.value);
-        this.calculateGridDimensions();
-
-        this.pieces = [];
-        this.groups = [];
-        this.isPlaying = true;
-        this.hintShowing = false;
-        this.currentConnections = 0;
-
-        // Total connections = horizontal edges + vertical edges
-        this.totalConnections = (this.cols - 1) * this.rows + this.cols * (this.rows - 1);
-        this.updateConnectionCount();
-
-        this.calculatePieceDimensions();
-        this.generatePieceShapes();
-        this.createPieces();
-        this.shufflePieces();
-        this.startTimer();
-
-        this.shuffleBtn.disabled = false;
-        this.hintBtn.disabled = false;
-    }
-
-    calculatePieceDimensions() {
-        const imgAspect = this.image.width / this.image.height;
-
-        // Calculate piece size based on grid dimensions
-        // Tab size is approximately 22% of piece size, so we need extra space for tabs
-        // Total puzzle size = pieceSize * gridCount + 2 * tabSize (for outer tabs)
-        // We want this to fit within canvas with small margin
-
-        const margin = 20; // Small margin around the puzzle
-        const availableWidth = this.canvas.width - margin * 2;
-        const availableHeight = this.canvas.height - margin * 2;
-
-        // Calculate the puzzle aspect ratio based on grid and image
-        const puzzleAspect = (this.cols / this.rows) * (this.image.width / this.image.height) / (this.cols / this.rows);
-        // Simplified: puzzleAspect = imgAspect
-
-        // Calculate piece dimensions to maximize puzzle size while fitting in canvas
-        // Account for tab overhang (tabs extend beyond the base piece rectangle)
-        const tabRatio = 0.22;
-
-        // Total width = cols * pieceWidth + 2 * tabSize = cols * pieceWidth + 2 * pieceWidth * tabRatio
-        // Total width = pieceWidth * (cols + 2 * tabRatio)
-        // Similarly for height
-
-        const effectiveCols = this.cols + 2 * tabRatio;
-        const effectiveRows = this.rows + 2 * tabRatio;
-
-        // Calculate piece size based on available space
-        const pieceWidthFromWidth = availableWidth / effectiveCols;
-        const pieceHeightFromHeight = availableHeight / effectiveRows;
-
-        // To keep pieces square-ish while respecting image aspect ratio
-        // pieceWidth / pieceHeight should equal (imgWidth / cols) / (imgHeight / rows)
-        // = imgAspect * rows / cols
-        const targetPieceAspect = imgAspect * this.rows / this.cols;
-
-        let pieceWidth, pieceHeight;
-
-        if (pieceWidthFromWidth / targetPieceAspect <= pieceHeightFromHeight) {
-            // Width is the limiting factor
-            pieceWidth = pieceWidthFromWidth;
-            pieceHeight = pieceWidth / targetPieceAspect;
-        } else {
-            // Height is the limiting factor
-            pieceHeight = pieceHeightFromHeight;
-            pieceWidth = pieceHeight * targetPieceAspect;
+    // 表示設定
+    ui.ghostToggle.addEventListener('change', () => {
+        settings.ghost = ui.ghostToggle.checked; saveSettings(); render();
+    });
+    ui.rotationToggle.addEventListener('change', () => {
+        settings.rotation = ui.rotationToggle.checked; saveSettings();
+        // 回転をオフにしたら、回っているピースを元の向きに戻す
+        if (!settings.rotation && gameActive) {
+            resetRotations();
+            render();
         }
+    });
+    ui.soundToggle.addEventListener('change', () => {
+        settings.sound = ui.soundToggle.checked; saveSettings();
+    });
+    ui.bgColor.addEventListener('input', () => {
+        settings.bgColor = ui.bgColor.value; saveSettings(); render();
+    });
+    ui.fullscreenBtn.addEventListener('click', toggleFullscreen);
+    ui.toggleToolbar.addEventListener('click', () => {
+        ui.toolbar.classList.toggle('collapsed');
+        handleResize();
+    });
 
-        this.pieceWidth = pieceWidth;
-        this.pieceHeight = pieceHeight;
-        this.tabSize = Math.min(this.pieceWidth, this.pieceHeight) * tabRatio;
+    // モーダル
+    ui.playAgainBtn.addEventListener('click', startGame);
+
+    // ポインタ操作（マウス・タッチ・ペンを統一）
+    canvas.addEventListener('pointerdown', onPointerDown);
+    canvas.addEventListener('pointermove', onPointerMove);
+    canvas.addEventListener('pointerup', onPointerUp);
+    canvas.addEventListener('pointercancel', onPointerUp);
+    canvas.addEventListener('lostpointercapture', onPointerUp);
+    canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+    // 古い iOS でのスクロール・バウンス対策
+    canvas.addEventListener('touchmove', (e) => e.preventDefault(), { passive: false });
+
+    window.addEventListener('resize', handleResize);
+    window.addEventListener('orientationchange', () => setTimeout(handleResize, 150));
+    if (window.ResizeObserver) new ResizeObserver(handleResize).observe(board);
+
+    updateProgress();
+    handleResize();
+}
+
+// ===== Settings =====
+function loadSettings() {
+    try {
+        Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'));
+        delete settings.ghostOpacity; // 旧バージョンの設定（現在は固定値）
+    } catch (_) { /* 無視 */ }
+}
+
+function saveSettings() {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(settings)); } catch (_) { /* 無視 */ }
+}
+
+function applySettingsToUI() {
+    if ([...ui.difficulty.options].some((o) => o.value === String(settings.difficulty))) {
+        ui.difficulty.value = String(settings.difficulty);
     }
+    ui.ghostToggle.checked = !!settings.ghost;
+    ui.rotationToggle.checked = !!settings.rotation;
+    ui.soundToggle.checked = !!settings.sound;
+    ui.bgColor.value = settings.bgColor;
+}
 
-    generatePieceShapes() {
-        // edgesH[row][col] = shape of bottom edge of piece at (row, col)
-        // edgesV[row][col] = shape of right edge of piece at (row, col)
-        // 1 = tab sticking out, -1 = socket (indent)
+// ===== Layout =====
+function handleResize() {
+    // iOS Safari のビューポート高さ対策
+    document.documentElement.style.setProperty('--vh', `${window.innerHeight * 0.01}px`);
 
-        this.edgesH = [];
-        this.edgesV = [];
+    const w = board.clientWidth;
+    const h = board.clientHeight;
+    const newDpr = Math.min(window.devicePixelRatio || 1, MAX_DPR);
+    if (w === viewW && h === viewH && newDpr === dpr) return;
 
-        // Horizontal edges (bottom edges) - between rows
-        for (let row = 0; row < this.rows - 1; row++) {
-            this.edgesH[row] = [];
-            for (let col = 0; col < this.cols; col++) {
-                this.edgesH[row][col] = Math.random() > 0.5 ? 1 : -1;
-            }
-        }
+    viewW = w;
+    viewH = h;
+    dpr = newDpr;
+    canvas.width = Math.round(viewW * dpr);
+    canvas.height = Math.round(viewH * dpr);
 
-        // Vertical edges (right edges) - between columns
-        for (let row = 0; row < this.rows; row++) {
-            this.edgesV[row] = [];
-            for (let col = 0; col < this.cols - 1; col++) {
-                this.edgesV[row][col] = Math.random() > 0.5 ? 1 : -1;
-            }
-        }
+    if (gameActive) {
+        for (const gid of groups.keys()) clampGroupIntoView(gid);
+        if (dragging) buildStaticLayer(groups.get(dragging.groupId));
     }
+    render();
+}
 
-    createPieces() {
-        for (let row = 0; row < this.rows; row++) {
-            for (let col = 0; col < this.cols; col++) {
-                const piece = {
-                    id: `${row}-${col}`,
-                    row: row,
-                    col: col,
-                    x: 0,
-                    y: 0,
-                    top: row === 0 ? 0 : -this.edgesH[row - 1][col],
-                    bottom: row === this.rows - 1 ? 0 : this.edgesH[row][col],
-                    left: col === 0 ? 0 : -this.edgesV[row][col - 1],
-                    right: col === this.cols - 1 ? 0 : this.edgesV[row][col],
-                    imageData: null,
-                    connections: { top: false, bottom: false, left: false, right: false }
-                };
+function puzzleOrigin() {
+    return { x: (viewW - puzzleW) / 2, y: (viewH - puzzleH) / 2 };
+}
 
-                piece.imageData = this.createPieceImage(piece);
-                this.pieces.push(piece);
-
-                this.groups.push({
-                    pieces: [piece],
-                    x: 0,
-                    y: 0
-                });
-                piece.group = this.groups[this.groups.length - 1];
-            }
-        }
+// =====================================================================
+// 画像の読み込み
+// =====================================================================
+function loadImageFile(file, message) {
+    if (!file.type.startsWith('image/')) {
+        showToast('画像ではないため読み込めません。');
+        return;
     }
+    const url = URL.createObjectURL(file);
+    loadImage(url, () => {
+        if (message) showToast(message);
+        const old = imageObjectUrl;
+        imageObjectUrl = url;
+        // プレイ中のパズルが使っている画像は完成画面で表示するため残す
+        if (old && old !== gameImageSrc) URL.revokeObjectURL(old);
+    }, () => URL.revokeObjectURL(url));
+}
 
-    createPieceImage(piece) {
-        const { row, col, top, bottom, left, right } = piece;
-        const tab = this.tabSize;
+function loadImage(src, onSuccess, onFail) {
+    const img = new Image();
+    img.onload = () => {
+        if (onSuccess) onSuccess();
+        image = img;
+        imageSrc = src;
+        ui.startBtn.disabled = false;
+        updatePieceInfo();
+        if (!gameActive) render();
+    };
+    img.onerror = () => {
+        if (onFail) onFail();
+        showToast('画像の読み込みに失敗しました。');
+    };
+    img.src = src;
+}
 
-        const canvasWidth = this.pieceWidth + tab * 2;
-        const canvasHeight = this.pieceHeight + tab * 2;
+// 貼り付け・ドロップされたデータから画像データを取り出す
+function extractImageFile(dt) {
+    if (!dt) return null;
+    return [...(dt.files || [])].find((f) => f.type.startsWith('image/')) ||
+        [...(dt.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile() ||
+        null;
+}
 
-        const canvas = document.createElement('canvas');
-        canvas.width = canvasWidth;
-        canvas.height = canvasHeight;
-        const ctx = canvas.getContext('2d');
+function noImageMessage() {
+    return navigator.maxTouchPoints > 1
+        ? '画像データが見つかりません。画像を長押しして「コピー」してから貼り付けてください。'
+        : '画像データが見つかりません。画像を右クリック→「画像をコピー」してから貼り付けてください。';
+}
 
-        ctx.save();
-        ctx.beginPath();
-        this.drawPieceShape(ctx, tab, tab, this.pieceWidth, this.pieceHeight, top, right, bottom, left);
-        ctx.closePath();
-        ctx.clip();
-
-        const srcPieceW = this.image.width / this.cols;
-        const srcPieceH = this.image.height / this.rows;
-        const srcTabW = srcPieceW * (tab / this.pieceWidth);
-        const srcTabH = srcPieceH * (tab / this.pieceHeight);
-
-        const srcX = col * srcPieceW - srcTabW;
-        const srcY = row * srcPieceH - srcTabH;
-        const srcW = srcPieceW + srcTabW * 2;
-        const srcH = srcPieceH + srcTabH * 2;
-
-        ctx.drawImage(
-            this.image,
-            srcX, srcY, srcW, srcH,
-            0, 0, canvasWidth, canvasHeight
-        );
-
-        ctx.restore();
-
-        ctx.beginPath();
-        this.drawPieceShape(ctx, tab, tab, this.pieceWidth, this.pieceHeight, top, right, bottom, left);
-        ctx.closePath();
-        ctx.strokeStyle = 'rgba(0, 0, 0, 0.5)';
-        ctx.lineWidth = 1.5;
-        ctx.stroke();
-
-        return canvas;
-    }
-
-    drawPieceShape(ctx, x, y, w, h, top, right, bottom, left) {
-        ctx.moveTo(x, y);
-
-        // Top edge (left to right)
-        if (top === 0) {
-            ctx.lineTo(x + w, y);
-        } else {
-            ctx.lineTo(x + w * 0.35, y);
-            this.drawTab(ctx, x + w * 0.35, y, w * 0.3, this.tabSize, top === 1, 'top');
-            ctx.lineTo(x + w, y);
-        }
-
-        // Right edge (top to bottom)
-        if (right === 0) {
-            ctx.lineTo(x + w, y + h);
-        } else {
-            ctx.lineTo(x + w, y + h * 0.35);
-            this.drawTab(ctx, x + w, y + h * 0.35, h * 0.3, this.tabSize, right === 1, 'right');
-            ctx.lineTo(x + w, y + h);
-        }
-
-        // Bottom edge (right to left)
-        if (bottom === 0) {
-            ctx.lineTo(x, y + h);
-        } else {
-            ctx.lineTo(x + w * 0.65, y + h);
-            this.drawTab(ctx, x + w * 0.65, y + h, w * 0.3, this.tabSize, bottom === 1, 'bottom');
-            ctx.lineTo(x, y + h);
-        }
-
-        // Left edge (bottom to top)
-        if (left === 0) {
-            ctx.lineTo(x, y);
-        } else {
-            ctx.lineTo(x, y + h * 0.65);
-            this.drawTab(ctx, x, y + h * 0.65, h * 0.3, this.tabSize, left === 1, 'left');
-            ctx.lineTo(x, y);
-        }
-    }
-
-    drawTab(ctx, x, y, size, tabDepth, isOut, side) {
-        const neck = size * 0.5;
-        const head = size * 0.7;
-        const d = tabDepth;
-
-        if (side === 'top') {
-            const dir = isOut ? -1 : 1;
-            const startX = x;
-            const endX = x + size;
-            const midX = x + size / 2;
-
-            ctx.lineTo(startX + (size - neck) / 2, y);
-            ctx.bezierCurveTo(
-                startX + (size - neck) / 2, y + dir * d * 0.4,
-                midX - head / 2, y + dir * d * 0.4,
-                midX - head / 2, y + dir * d * 0.4
-            );
-            ctx.bezierCurveTo(
-                midX - head / 2 - head * 0.2, y + dir * d * 0.4,
-                midX - head / 2 - head * 0.2, y + dir * d,
-                midX, y + dir * d
-            );
-            ctx.bezierCurveTo(
-                midX + head / 2 + head * 0.2, y + dir * d,
-                midX + head / 2 + head * 0.2, y + dir * d * 0.4,
-                midX + head / 2, y + dir * d * 0.4
-            );
-            ctx.bezierCurveTo(
-                midX + head / 2, y + dir * d * 0.4,
-                endX - (size - neck) / 2, y + dir * d * 0.4,
-                endX - (size - neck) / 2, y
-            );
-            ctx.lineTo(endX, y);
-        } else if (side === 'right') {
-            const dir = isOut ? 1 : -1;
-            const startY = y;
-            const endY = y + size;
-            const midY = y + size / 2;
-
-            ctx.lineTo(x, startY + (size - neck) / 2);
-            ctx.bezierCurveTo(
-                x + dir * d * 0.4, startY + (size - neck) / 2,
-                x + dir * d * 0.4, midY - head / 2,
-                x + dir * d * 0.4, midY - head / 2
-            );
-            ctx.bezierCurveTo(
-                x + dir * d * 0.4, midY - head / 2 - head * 0.2,
-                x + dir * d, midY - head / 2 - head * 0.2,
-                x + dir * d, midY
-            );
-            ctx.bezierCurveTo(
-                x + dir * d, midY + head / 2 + head * 0.2,
-                x + dir * d * 0.4, midY + head / 2 + head * 0.2,
-                x + dir * d * 0.4, midY + head / 2
-            );
-            ctx.bezierCurveTo(
-                x + dir * d * 0.4, midY + head / 2,
-                x + dir * d * 0.4, endY - (size - neck) / 2,
-                x, endY - (size - neck) / 2
-            );
-            ctx.lineTo(x, endY);
-        } else if (side === 'bottom') {
-            const dir = isOut ? 1 : -1;
-            const startX = x;
-            const endX = x - size;
-            const midX = x - size / 2;
-
-            ctx.lineTo(startX - (size - neck) / 2, y);
-            ctx.bezierCurveTo(
-                startX - (size - neck) / 2, y + dir * d * 0.4,
-                midX + head / 2, y + dir * d * 0.4,
-                midX + head / 2, y + dir * d * 0.4
-            );
-            ctx.bezierCurveTo(
-                midX + head / 2 + head * 0.2, y + dir * d * 0.4,
-                midX + head / 2 + head * 0.2, y + dir * d,
-                midX, y + dir * d
-            );
-            ctx.bezierCurveTo(
-                midX - head / 2 - head * 0.2, y + dir * d,
-                midX - head / 2 - head * 0.2, y + dir * d * 0.4,
-                midX - head / 2, y + dir * d * 0.4
-            );
-            ctx.bezierCurveTo(
-                midX - head / 2, y + dir * d * 0.4,
-                endX + (size - neck) / 2, y + dir * d * 0.4,
-                endX + (size - neck) / 2, y
-            );
-            ctx.lineTo(endX, y);
-        } else if (side === 'left') {
-            const dir = isOut ? -1 : 1;
-            const startY = y;
-            const endY = y - size;
-            const midY = y - size / 2;
-
-            ctx.lineTo(x, startY - (size - neck) / 2);
-            ctx.bezierCurveTo(
-                x + dir * d * 0.4, startY - (size - neck) / 2,
-                x + dir * d * 0.4, midY + head / 2,
-                x + dir * d * 0.4, midY + head / 2
-            );
-            ctx.bezierCurveTo(
-                x + dir * d * 0.4, midY + head / 2 + head * 0.2,
-                x + dir * d, midY + head / 2 + head * 0.2,
-                x + dir * d, midY
-            );
-            ctx.bezierCurveTo(
-                x + dir * d, midY - head / 2 - head * 0.2,
-                x + dir * d * 0.4, midY - head / 2 - head * 0.2,
-                x + dir * d * 0.4, midY - head / 2
-            );
-            ctx.bezierCurveTo(
-                x + dir * d * 0.4, midY - head / 2,
-                x + dir * d * 0.4, endY + (size - neck) / 2,
-                x, endY + (size - neck) / 2
-            );
-            ctx.lineTo(x, endY);
-        }
-    }
-
-    shufflePieces() {
-        const padding = this.tabSize + 30;
-
-        this.groups = [];
-        this.currentConnections = 0;
-
-        for (const piece of this.pieces) {
-            piece.connections = { top: false, bottom: false, left: false, right: false };
-
-            const group = {
-                pieces: [piece],
-                x: padding + Math.random() * (this.canvas.width - this.pieceWidth - padding * 2),
-                y: padding + Math.random() * (this.canvas.height - this.pieceHeight - padding * 2)
-            };
-
-            piece.group = group;
-            piece.x = 0;
-            piece.y = 0;
-            this.groups.push(group);
-        }
-
-        this.updateConnectionCount();
-        this.render();
-    }
-
-    handleMouseDown(e) {
-        if (!this.isPlaying) return;
-        const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        this.startDrag(x, y);
-    }
-
-    handleMouseMove(e) {
-        if (!this.draggedGroup) return;
-        const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        this.drag(x, y);
-    }
-
-    handleMouseUp(e) {
-        this.endDrag();
-    }
-
-    handleTouchStart(e) {
-        if (!this.isPlaying) return;
+// クリップボードの画像を取り出す（「画像を貼り付け」ボタン / Ctrl+V / ⌘V）
+function setupPaste() {
+    document.addEventListener('paste', (e) => {
+        const file = extractImageFile(e.clipboardData);
         e.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const touch = e.touches[0];
-        const x = touch.clientX - rect.left;
-        const y = touch.clientY - rect.top;
-        this.startDrag(x, y);
-    }
+        if (file) loadImageFile(file, '貼り付けた画像を読み込みました');
+        else showToast(noImageMessage(), 6000);
+    });
 
-    handleTouchMove(e) {
-        if (!this.draggedGroup) return;
-        e.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const touch = e.touches[0];
-        const x = touch.clientX - rect.left;
-        const y = touch.clientY - rect.top;
-        this.drag(x, y);
-    }
+    ui.pasteBtn.addEventListener('click', pasteFromClipboard);
+}
 
-    handleTouchEnd(e) {
-        this.endDrag();
-    }
-
-    // Pointer event handlers (for Apple Pencil and stylus)
-    handlePointerDown(e) {
-        if (!this.isPlaying) return;
-        // Only handle pen/touch, let mouse events handle mouse
-        if (e.pointerType === 'mouse') return;
-
-        e.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        this.startDrag(x, y);
-    }
-
-    handlePointerMove(e) {
-        if (!this.draggedGroup) return;
-        if (e.pointerType === 'mouse') return;
-
-        e.preventDefault();
-        const rect = this.canvas.getBoundingClientRect();
-        const x = e.clientX - rect.left;
-        const y = e.clientY - rect.top;
-        this.drag(x, y);
-    }
-
-    handlePointerUp(e) {
-        if (e.pointerType === 'mouse') return;
-        this.endDrag();
-    }
-
-    startDrag(x, y) {
-        for (let i = this.groups.length - 1; i >= 0; i--) {
-            const group = this.groups[i];
-            for (const piece of group.pieces) {
-                const pieceX = group.x + piece.x - this.tabSize;
-                const pieceY = group.y + piece.y - this.tabSize;
-                const pieceW = this.pieceWidth + this.tabSize * 2;
-                const pieceH = this.pieceHeight + this.tabSize * 2;
-
-                if (x >= pieceX && x <= pieceX + pieceW &&
-                    y >= pieceY && y <= pieceY + pieceH) {
-                    this.draggedGroup = group;
-                    this.dragOffset = { x: x - group.x, y: y - group.y };
-
-                    const idx = this.groups.indexOf(group);
-                    this.groups.splice(idx, 1);
-                    this.groups.push(group);
-
-                    this.render();
-                    return;
-                }
+async function pasteFromClipboard() {
+    try {
+        if (!navigator.clipboard?.read) throw new Error('unsupported');
+        for (const item of await navigator.clipboard.read()) {
+            const type = item.types.find((t) => t.startsWith('image/'));
+            if (type) {
+                const blob = await item.getType(type);
+                loadImageFile(new File([blob], 'clipboard', { type }), '貼り付けた画像を読み込みました');
+                return;
             }
         }
-    }
-
-    drag(x, y) {
-        if (!this.draggedGroup) return;
-        this.draggedGroup.x = x - this.dragOffset.x;
-        this.draggedGroup.y = y - this.dragOffset.y;
-        this.render();
-    }
-
-    endDrag() {
-        if (!this.draggedGroup) return;
-
-        this.checkConnections(this.draggedGroup);
-        this.draggedGroup = null;
-
-        this.render();
-        this.checkCompletion();
-    }
-
-    checkConnections(group) {
-        let connected = false;
-
-        do {
-            connected = false;
-
-            for (const piece of [...group.pieces]) {
-                for (const otherGroup of [...this.groups]) {
-                    if (otherGroup === group) continue;
-
-                    for (const otherPiece of otherGroup.pieces) {
-                        if (this.canConnect(piece, otherPiece, group, otherGroup)) {
-                            this.connectGroups(group, otherGroup, piece, otherPiece);
-                            connected = true;
-                            break;
-                        }
-                    }
-                    if (connected) break;
-                }
-                if (connected) break;
-            }
-        } while (connected);
-    }
-
-    canConnect(piece1, piece2, group1, group2) {
-        const p1x = group1.x + piece1.x;
-        const p1y = group1.y + piece1.y;
-        const p2x = group2.x + piece2.x;
-        const p2y = group2.y + piece2.y;
-
-        const rowDiff = piece2.row - piece1.row;
-        const colDiff = piece2.col - piece1.col;
-
-        if (Math.abs(rowDiff) + Math.abs(colDiff) !== 1) return false;
-
-        const expectedDx = colDiff * this.pieceWidth;
-        const expectedDy = rowDiff * this.pieceHeight;
-
-        const actualDx = p2x - p1x;
-        const actualDy = p2y - p1y;
-
-        const distance = Math.sqrt(
-            Math.pow(actualDx - expectedDx, 2) +
-            Math.pow(actualDy - expectedDy, 2)
-        );
-
-        return distance < this.snapDistance;
-    }
-
-    connectGroups(group1, group2, piece1, piece2) {
-        const p1x = group1.x + piece1.x;
-        const p1y = group1.y + piece1.y;
-
-        const rowDiff = piece2.row - piece1.row;
-        const colDiff = piece2.col - piece1.col;
-
-        const targetX = p1x + colDiff * this.pieceWidth;
-        const targetY = p1y + rowDiff * this.pieceHeight;
-
-        const offsetX = targetX - (group2.x + piece2.x);
-        const offsetY = targetY - (group2.y + piece2.y);
-
-        for (const piece of group2.pieces) {
-            piece.x += group2.x + offsetX - group1.x;
-            piece.y += group2.y + offsetY - group1.y;
-            piece.group = group1;
-            group1.pieces.push(piece);
-        }
-
-        if (piece2.row === piece1.row - 1) {
-            piece1.connections.top = true;
-            piece2.connections.bottom = true;
-        } else if (piece2.row === piece1.row + 1) {
-            piece1.connections.bottom = true;
-            piece2.connections.top = true;
-        } else if (piece2.col === piece1.col - 1) {
-            piece1.connections.left = true;
-            piece2.connections.right = true;
-        } else if (piece2.col === piece1.col + 1) {
-            piece1.connections.right = true;
-            piece2.connections.left = true;
-        }
-
-        const idx = this.groups.indexOf(group2);
-        if (idx !== -1) {
-            this.groups.splice(idx, 1);
-        }
-
-        this.currentConnections++;
-        this.updateConnectionCount();
-    }
-
-    updateConnectionCount() {
-        this.connectedCountDisplay.textContent = this.currentConnections;
-        this.totalConnectionsDisplay.textContent = this.totalConnections;
-    }
-
-    checkCompletion() {
-        if (this.groups.length === 1) {
-            this.gameComplete();
-        }
-    }
-
-    toggleHint() {
-        this.hintShowing = !this.hintShowing;
-        this.hintBtn.textContent = this.hintShowing ? 'ヒント非表示' : 'ヒント表示';
-        this.render();
-    }
-
-    render() {
-        this.ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
-
-        if (this.hintShowing && this.image) {
-            const puzzleWidth = this.pieceWidth * this.cols;
-            const puzzleHeight = this.pieceHeight * this.rows;
-            const hintX = (this.canvas.width - puzzleWidth) / 2;
-            const hintY = (this.canvas.height - puzzleHeight) / 2;
-
-            this.ctx.globalAlpha = 0.3;
-            this.ctx.drawImage(this.image, hintX, hintY, puzzleWidth, puzzleHeight);
-            this.ctx.globalAlpha = 1;
-        }
-
-        for (const group of this.groups) {
-            for (const piece of group.pieces) {
-                const x = group.x + piece.x - this.tabSize;
-                const y = group.y + piece.y - this.tabSize;
-                this.ctx.drawImage(piece.imageData, x, y);
-            }
-        }
-
-        if (this.draggedGroup) {
-            this.ctx.strokeStyle = 'rgba(78, 205, 196, 0.8)';
-            this.ctx.lineWidth = 3;
-
-            let minX = Infinity, minY = Infinity;
-            let maxX = -Infinity, maxY = -Infinity;
-
-            for (const piece of this.draggedGroup.pieces) {
-                const px = this.draggedGroup.x + piece.x;
-                const py = this.draggedGroup.y + piece.y;
-                minX = Math.min(minX, px - this.tabSize);
-                minY = Math.min(minY, py - this.tabSize);
-                maxX = Math.max(maxX, px + this.pieceWidth + this.tabSize);
-                maxY = Math.max(maxY, py + this.pieceHeight + this.tabSize);
-            }
-
-            this.ctx.strokeRect(minX - 2, minY - 2, maxX - minX + 4, maxY - minY + 4);
-        }
-    }
-
-    startTimer() {
-        if (this.timerInterval) {
-            clearInterval(this.timerInterval);
-        }
-
-        this.startTime = Date.now();
-        this.timerInterval = setInterval(() => {
-            const elapsed = Date.now() - this.startTime;
-            this.timerDisplay.textContent = this.formatTime(elapsed);
-        }, 1000);
-    }
-
-    stopTimer() {
-        if (this.timerInterval) {
-            clearInterval(this.timerInterval);
-            this.timerInterval = null;
-        }
-    }
-
-    formatTime(ms) {
-        const seconds = Math.floor(ms / 1000);
-        const minutes = Math.floor(seconds / 60);
-        const secs = seconds % 60;
-        return `${minutes.toString().padStart(2, '0')}:${secs.toString().padStart(2, '0')}`;
-    }
-
-    gameComplete() {
-        this.stopTimer();
-        this.isPlaying = false;
-
-        const elapsed = Date.now() - this.startTime;
-        this.clearTimeDisplay.textContent = this.formatTime(elapsed);
-
-        // Set the complete image
-        this.completeImage.src = this.image.src;
-
-        setTimeout(() => {
-            this.completeModal.classList.add('show');
-        }, 500);
-    }
-
-    resetGame() {
-        this.completeModal.classList.remove('show');
-        this.startGame();
+        showToast(noImageMessage(), 6000);
+    } catch (_) {
+        // 読み取りが許可されなかった場合など
+        const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+        showToast(navigator.maxTouchPoints > 1
+            ? 'クリップボードを読み取れませんでした。表示される「ペースト」を押して許可してください。'
+            : `クリップボードを読み取れませんでした。${mac ? '⌘' : 'Ctrl'}+V で貼り付けてください。`, 6000);
     }
 }
 
-document.addEventListener('DOMContentLoaded', () => {
-    new JigsawPuzzle();
-});
+function setupDragAndDrop() {
+    let depth = 0;
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+    window.addEventListener('dragenter', (e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        depth++;
+        board.classList.add('drop-target');
+    });
+    window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+    window.addEventListener('dragleave', () => {
+        depth = Math.max(0, depth - 1);
+        if (depth === 0) board.classList.remove('drop-target');
+    });
+    window.addEventListener('drop', (e) => {
+        if (!hasFiles(e)) return;
+        e.preventDefault();
+        depth = 0;
+        board.classList.remove('drop-target');
+        const file = extractImageFile(e.dataTransfer);
+        if (file) loadImageFile(file, '画像を読み込みました');
+        else showToast('画像ではないため読み込めません。');
+    });
+}
+
+// =====================================================================
+// 分割数の計算
+// =====================================================================
+function calculateGrid(target) {
+    const aspect = image.width / image.height;
+    // cols * rows ≈ target かつ ピースがなるべく正方形になるように
+    let c = Math.max(2, Math.round(Math.sqrt(target * aspect)));
+    let r = Math.max(2, Math.round(Math.sqrt(target / aspect)));
+    const pieceAspect = (image.width / c) / (image.height / r);
+    if (pieceAspect > 1.2 && c * r < target * 1.5) c++;
+    else if (pieceAspect < 0.8 && c * r < target * 1.5) r++;
+    return { c, r };
+}
+
+// 選択肢の表示を、読み込んだ画像での実際のピース数と分割に更新する
+function updatePieceInfo() {
+    for (const o of ui.difficulty.options) {
+        if (!image) {
+            o.textContent = `${o.value}ピース`;
+            continue;
+        }
+        const { c, r } = calculateGrid(Number(o.value));
+        o.textContent = `${c * r}ピース（${c}×${r}）`;
+    }
+}
+
+// =====================================================================
+// ピース形状
+// =====================================================================
+function generateEdges() {
+    // 0 = 平ら, 1 = 凸, -1 = 凹
+    const edges = [];
+    for (let r = 0; r < rows; r++) {
+        edges[r] = [];
+        for (let c = 0; c < cols; c++) {
+            edges[r][c] = {
+                top: r === 0 ? 0 : -edges[r - 1][c].bottom,
+                left: c === 0 ? 0 : -edges[r][c - 1].right,
+                bottom: r === rows - 1 ? 0 : (Math.random() < 0.5 ? 1 : -1),
+                right: c === cols - 1 ? 0 : (Math.random() < 0.5 ? 1 : -1),
+            };
+        }
+    }
+    return edges;
+}
+
+// ピースの輪郭。座標原点は凸部の余白分ずらした (tabSize, tabSize)
+function buildPiecePath(e) {
+    const path = new Path2D();
+    const o = tabSize;
+    path.moveTo(o, o);
+    drawEdge(path, o, o, pieceW, 0, e.top);
+    drawEdge(path, o + pieceW, o, pieceH, 1, e.right);
+    drawEdge(path, o + pieceW, o + pieceH, pieceW, 2, e.bottom);
+    drawEdge(path, o, o + pieceH, pieceH, 3, e.left);
+    path.closePath();
+    return path;
+}
+
+function drawEdge(path, sx, sy, len, dir, type) {
+    // dir: 0=右へ, 1=下へ, 2=左へ, 3=上へ。type: 1=外向き凸, -1=内向き凹
+    const dx = [1, 0, -1, 0][dir];
+    const dy = [0, 1, 0, -1][dir];
+    const nx = [0, 1, 0, -1][dir]; // 外向き法線
+    const ny = [-1, 0, 1, 0][dir];
+
+    if (type === 0) {
+        path.lineTo(sx + dx * len, sy + dy * len);
+        return;
+    }
+
+    const t = tabSize;
+    const p = (f) => ({ x: sx + dx * len * f, y: sy + dy * len * f });
+    const off = (pt, a) => ({ x: pt.x + nx * a * type, y: pt.y + ny * a * type });
+    const L = (pt) => path.lineTo(pt.x, pt.y);
+    const B = (a, b, c) => path.bezierCurveTo(a.x, a.y, b.x, b.y, c.x, c.y);
+
+    const m = 0.5; // 凸部の中心位置（辺の中点）
+    L(p(m - 0.15));
+    B(off(p(m - 0.16), t * 0.15), off(p(m - 0.12), t * 0.85), off(p(m - 0.10), t));
+    B(off(p(m - 0.16), t * 1.25), off(p(m + 0.16), t * 1.25), off(p(m + 0.10), t));
+    B(off(p(m + 0.12), t * 0.85), off(p(m + 0.16), t * 0.15), p(m + 0.15));
+    L(p(1));
+}
+
+// =====================================================================
+// ゲーム開始・ピース生成
+// =====================================================================
+function startGame() {
+    if (!image) return;
+
+    completeView = null;
+    ui.completeBar.hidden = true;
+    gameImage = image;
+    if (gameImageSrc && gameImageSrc !== imageSrc && gameImageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(gameImageSrc);
+    }
+    gameImageSrc = imageSrc;
+    const grid = calculateGrid(Number(ui.difficulty.value));
+    cols = grid.c;
+    rows = grid.r;
+
+    // 完成サイズを盤面に収める（画像の縦横比を維持）
+    const maxW = viewW * PUZZLE_FILL;
+    const maxH = viewH * PUZZLE_FILL;
+    const aspect = image.width / image.height;
+    if (aspect > maxW / maxH) {
+        puzzleW = maxW;
+        puzzleH = maxW / aspect;
+    } else {
+        puzzleH = maxH;
+        puzzleW = maxH * aspect;
+    }
+    pieceW = puzzleW / cols;
+    pieceH = puzzleH / rows;
+    tabSize = Math.min(pieceW, pieceH) * TAB_RATIO;
+
+    // 大きな写真でも軽く扱えるよう、完成サイズに縮小した画像を作っておく
+    boardImage = document.createElement('canvas');
+    boardImage.width = Math.ceil(puzzleW * dpr);
+    boardImage.height = Math.ceil(puzzleH * dpr);
+    const bctx = boardImage.getContext('2d');
+    bctx.imageSmoothingQuality = 'high';
+    bctx.drawImage(image, 0, 0, boardImage.width, boardImage.height);
+
+    createPieces();
+    scatterPieces();
+
+    gameActive = true;
+    dragging = null;
+    resetTimer();
+    updateProgress();
+    ui.shuffleBtn.disabled = false;
+    render();
+}
+
+function createPieces() {
+    const edges = generateEdges();
+    pieces = [];
+    groups = new Map();
+    renderOrder = [];
+    nextGroupId = 0;
+
+    // 凸部は辺から tabSize の約1.19倍まで張り出すため、先端が欠けないよう余白を取る
+    const ext = tabSize * TAB_REACH;
+    const pad = ext - tabSize + 2; // 張り出し + 縁の塗り足し分の余白
+    const offW = pieceW + tabSize * 2 + pad * 2;
+    const offH = pieceH + tabSize * 2 + pad * 2;
+    const scale = boardImage.width / puzzleW;
+
+    for (let r = 0; r < rows; r++) {
+        for (let c = 0; c < cols; c++) {
+            const id = r * cols + c;
+            const path = buildPiecePath(edges[r][c]);
+
+            const off = document.createElement('canvas');
+            off.width = Math.ceil(offW * dpr);
+            off.height = Math.ceil(offH * dpr);
+            const octx = off.getContext('2d');
+            octx.scale(dpr, dpr);
+            octx.translate(pad, pad);
+
+            octx.save();
+            octx.clip(path);
+            // 画像の範囲外を参照しないよう、切り出し範囲をクランプ（Safari 対策）
+            const x0 = Math.max(0, c * pieceW - ext);
+            const y0 = Math.max(0, r * pieceH - ext);
+            const x1 = Math.min(puzzleW, (c + 1) * pieceW + ext);
+            const y1 = Math.min(puzzleH, (r + 1) * pieceH + ext);
+            const destX = x0 - (c * pieceW - tabSize);
+            const destY = y0 - (r * pieceH - tabSize);
+            octx.drawImage(boardImage,
+                x0 * scale, y0 * scale, (x1 - x0) * scale, (y1 - y0) * scale,
+                destX, destY, x1 - x0, y1 - y0);
+            octx.restore();
+
+            // 縁を絵柄の続きで少し外側まで塗り足す（アンチエイリアスによる継ぎ目の透けを防ぐ）
+            const ptn = octx.createPattern(boardImage, 'no-repeat');
+            if (ptn && ptn.setTransform) {
+                ptn.setTransform(new DOMMatrix()
+                    .translate(-(c * pieceW - tabSize), -(r * pieceH - tabSize))
+                    .scale(1 / scale));
+                octx.lineWidth = EDGE_BLEED * 2;
+                octx.lineJoin = 'round';
+                octx.strokeStyle = ptn;
+                octx.stroke(path);
+            }
+
+            const gid = nextGroupId++;
+            pieces.push({ id, row: r, col: c, x: 0, y: 0, rotation: 0, groupId: gid, path, off, offW, offH, pad });
+            groups.set(gid, new Set([id]));
+            renderOrder.push(id);
+        }
+    }
+}
+
+function randomRotation() {
+    return settings.rotation ? [0, 90, 180, 270][Math.floor(Math.random() * 4)] : 0;
+}
+
+function scatterPieces() {
+    const margin = tabSize + 6;
+    const w = Math.max(0, viewW - pieceW - margin * 2);
+    const h = Math.max(0, viewH - pieceH - margin * 2);
+    for (const p of pieces) {
+        p.x = margin + Math.random() * w;
+        p.y = margin + Math.random() * h;
+        p.rotation = randomRotation();
+    }
+    shuffleArray(renderOrder);
+}
+
+// つながりを保ったまま、各グループを盤面内のランダムな位置へ
+function shuffleGroups() {
+    if (!gameActive) return;
+    if (!settings.rotation) resetRotations();
+    const margin = tabSize + 6;
+    for (const [gid, ids] of groups) {
+        const b = groupBounds(gid);
+        const bw = b.maxX - b.minX;
+        const bh = b.maxY - b.minY;
+        const tx = margin + Math.random() * Math.max(0, viewW - bw - margin * 2);
+        const ty = margin + Math.random() * Math.max(0, viewH - bh - margin * 2);
+        const dx = tx - b.minX;
+        const dy = ty - b.minY;
+        for (const id of ids) {
+            pieces[id].x += dx;
+            pieces[id].y += dy;
+        }
+        if (ids.size === 1 && settings.rotation) {
+            pieces[ids.values().next().value].rotation = randomRotation();
+        }
+    }
+    // 重なり順はグループ単位で混ぜる（グループのピースを連続して描くため）
+    const order = [...groups.values()];
+    shuffleArray(order);
+    renderOrder = order.flatMap((ids) => renderOrder.filter((id) => ids.has(id)));
+    render();
+}
+
+// 全グループを回転なし（0°）の向きへ戻す
+function resetRotations() {
+    for (const [gid, ids] of groups) {
+        const first = pieces[ids.values().next().value];
+        for (let i = 0; i < 3 && first.rotation !== 0; i++) rotateGroup(gid, true);
+        clampGroupIntoView(gid);
+    }
+}
+
+function shuffleArray(a) {
+    for (let i = a.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [a[i], a[j]] = [a[j], a[i]];
+    }
+}
+
+// =====================================================================
+// 描画
+// =====================================================================
+function scheduleRender() {
+    if (renderRequested) return;
+    renderRequested = true;
+    requestAnimationFrame(() => {
+        renderRequested = false;
+        render();
+    });
+}
+
+function render() {
+    if (dragging && staticLayer) {
+        // ドラッグ中は、動かないピースを焼き込んだレイヤーの上に掴んだグループだけ描く
+        ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.drawImage(staticLayer, 0, 0);
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        const ids = groups.get(dragging.groupId);
+        if (ids) {
+            const list = renderOrder.filter((id) => ids.has(id)).map((id) => pieces[id]);
+            drawPieceList(ctx, list, ids.size <= 40 ? SHADOW_LIFTED : null);
+        }
+        return;
+    }
+    drawScene(ctx, null);
+}
+
+function drawScene(c, excludeIds) {
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.fillStyle = settings.bgColor;
+    c.fillRect(0, 0, viewW, viewH);
+
+    if (!gameActive && pieces.length === 0) {
+        drawIdleScreen(c);
+        return;
+    }
+
+    if (completeView && gameImage) {
+        drawCompleteView(c);
+        return;
+    }
+
+    if (settings.ghost && boardImage) {
+        const o = puzzleOrigin();
+        c.save();
+        c.globalAlpha = GHOST_OPACITY;
+        c.drawImage(boardImage, o.x, o.y, puzzleW, puzzleH);
+        c.restore();
+        c.strokeStyle = 'rgba(255, 255, 255, 0.25)';
+        c.lineWidth = 1;
+        c.strokeRect(o.x, o.y, puzzleW, puzzleH);
+    }
+
+    // つながったグループごとにまとめて描く（グループ内のつなぎ目に影を落とさない）
+    let run = [];
+    for (const id of renderOrder) {
+        if (excludeIds && excludeIds.has(id)) continue;
+        const p = pieces[id];
+        if (run.length && run[0].groupId !== p.groupId) {
+            drawPieceList(c, run, SHADOW_RESTING);
+            run = [];
+        }
+        run.push(p);
+    }
+    if (run.length) drawPieceList(c, run, SHADOW_RESTING);
+}
+
+const SHADOW_RESTING = { color: 'rgba(0, 0, 0, 0.35)', blur: 4, x: 1.5, y: 1.5 };
+const SHADOW_LIFTED = { color: 'rgba(0, 0, 0, 0.5)', blur: 10, x: 3, y: 4 };
+
+// 1回目: 影付きで描く。2回目: 影なしで上書きし、グループ内に落ちた影を消す
+function drawPieceList(c, list, shadow) {
+    for (const p of list) drawPiece(c, p, shadow);
+    if (shadow && list.length > 1) {
+        for (const p of list) drawPiece(c, p, null);
+    }
+}
+
+function drawIdleScreen(c) {
+    const dark = isDarkColor(settings.bgColor);
+    const ink = dark ? 'rgba(245, 245, 247, 0.92)' : 'rgba(29, 29, 31, 0.9)';
+    const ink2 = dark ? 'rgba(235, 235, 245, 0.6)' : 'rgba(60, 60, 67, 0.6)';
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    if (image) {
+        // プレビュー（角丸・影付き）
+        const s = Math.min(viewW * 0.68 / image.width, (viewH * 0.68 - 40) / image.height);
+        const w = image.width * s;
+        const h = image.height * s;
+        const x = (viewW - w) / 2;
+        const y = (viewH - h) / 2 - 24;
+        const r = Math.min(18, w / 8, h / 8);
+        c.save();
+        c.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        c.shadowBlur = 30;
+        c.shadowOffsetY = 10;
+        c.beginPath();
+        c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h);
+        c.fillStyle = '#000';
+        c.fill();
+        c.restore();
+        c.save();
+        c.beginPath();
+        c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h);
+        c.clip();
+        c.drawImage(image, x, y, w, h);
+        c.restore();
+        c.fillStyle = ink2;
+        c.font = `500 15px ${UI_FONT}`;
+        c.fillText('ピース数を選んで「開始」を押してください', viewW / 2, y + h + 32);
+    } else {
+        c.fillStyle = ink;
+        c.font = `600 22px ${UI_FONT}`;
+        c.fillText('ジグソーパズル', viewW / 2, viewH / 2 - 16);
+        c.fillStyle = ink2;
+        c.font = `400 15px ${UI_FONT}`;
+        c.fillText('画像をコピーして「画像を貼り付け」を押してください', viewW / 2, viewH / 2 + 16);
+    }
+}
+
+function isDarkColor(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return true;
+    const n = parseInt(m[1], 16);
+    const lum = 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+    return lum < 140;
+}
+
+function drawPiece(c, p, shadow) {
+    c.save();
+    if (p.rotation !== 0) {
+        const cx = p.x + pieceW / 2;
+        const cy = p.y + pieceH / 2;
+        c.translate(cx, cy);
+        c.rotate((p.rotation * Math.PI) / 180);
+        c.translate(-cx, -cy);
+    }
+    if (shadow) {
+        c.shadowColor = shadow.color;
+        c.shadowBlur = shadow.blur;
+        c.shadowOffsetX = shadow.x;
+        c.shadowOffsetY = shadow.y;
+    }
+    c.drawImage(p.off, p.x - tabSize - p.pad, p.y - tabSize - p.pad, p.offW, p.offH);
+    c.restore();
+}
+
+function buildStaticLayer(excludeIds) {
+    if (!staticLayer) staticLayer = document.createElement('canvas');
+    if (staticLayer.width !== canvas.width || staticLayer.height !== canvas.height) {
+        staticLayer.width = canvas.width;
+        staticLayer.height = canvas.height;
+    }
+    drawScene(staticLayer.getContext('2d'), excludeIds);
+}
+
+// =====================================================================
+// 操作
+// =====================================================================
+function canvasPos(e) {
+    const rect = canvas.getBoundingClientRect();
+    return { x: e.clientX - rect.left, y: e.clientY - rect.top };
+}
+
+function hitTest(x, y) {
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    try {
+        for (let i = renderOrder.length - 1; i >= 0; i--) {
+            const p = pieces[renderOrder[i]];
+            let lx = x, ly = y;
+            if (p.rotation !== 0) {
+                // 点をピースのローカル座標（回転前）へ戻す
+                const cx = p.x + pieceW / 2;
+                const cy = p.y + pieceH / 2;
+                const v = rotateVec(x - cx, y - cy, -p.rotation);
+                lx = cx + v.x;
+                ly = cy + v.y;
+            }
+            if (ctx.isPointInPath(p.path, lx - p.x + tabSize, ly - p.y + tabSize)) return p;
+        }
+        return null;
+    } finally {
+        ctx.restore();
+    }
+}
+
+function onPointerDown(e) {
+    if (!gameActive || dragging) return;
+    if (e.pointerType === 'mouse' && e.button !== 0 && e.button !== 2) return;
+
+    const pos = canvasPos(e);
+    const piece = hitTest(pos.x, pos.y);
+    if (!piece) return;
+    e.preventDefault();
+    ensureTimer();
+
+    // 右クリックで回転
+    if (e.button === 2) {
+        if (settings.rotation) {
+            rotateGroup(piece.groupId);
+            afterMove(piece.groupId);
+        }
+        return;
+    }
+
+    dragging = {
+        groupId: piece.groupId,
+        pointerId: e.pointerId,
+        pointerType: e.pointerType,
+        lastX: pos.x,
+        lastY: pos.y,
+        startX: pos.x,
+        startY: pos.y,
+        startTime: performance.now(),
+        moved: false,
+    };
+    try { canvas.setPointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
+
+    // 掴んだグループを最前面へ
+    const ids = groups.get(piece.groupId);
+    renderOrder = [...renderOrder.filter((id) => !ids.has(id)), ...renderOrder.filter((id) => ids.has(id))];
+
+    buildStaticLayer(ids);
+    canvas.classList.add('dragging');
+    render();
+}
+
+function onPointerMove(e) {
+    if (!dragging || e.pointerId !== dragging.pointerId) return;
+    e.preventDefault();
+
+    // 高頻度の入力（Apple Pencil 等）はまとめて取得されるため、最新位置だけ使う
+    const pos = canvasPos(e);
+    const dx = pos.x - dragging.lastX;
+    const dy = pos.y - dragging.lastY;
+    dragging.lastX = pos.x;
+    dragging.lastY = pos.y;
+    if (Math.hypot(pos.x - dragging.startX, pos.y - dragging.startY) > TAP_MAX_MOVE) {
+        dragging.moved = true;
+    }
+
+    for (const id of groups.get(dragging.groupId)) {
+        pieces[id].x += dx;
+        pieces[id].y += dy;
+    }
+    scheduleRender();
+}
+
+function onPointerUp(e) {
+    if (!dragging || e.pointerId !== dragging.pointerId) return;
+    const d = dragging;
+    dragging = null;
+    canvas.classList.remove('dragging');
+    try { canvas.releasePointerCapture(e.pointerId); } catch (_) { /* 無視 */ }
+
+    // タッチ・ペンのタップで回転（回転モード時）
+    const isTap = !d.moved && performance.now() - d.startTime < TAP_MAX_MS;
+    if (isTap && settings.rotation && d.pointerType !== 'mouse' && e.type === 'pointerup') {
+        rotateGroup(d.groupId);
+    }
+    afterMove(d.groupId);
+}
+
+function afterMove(groupId) {
+    clampGroupIntoView(groupId);
+    const finalId = checkSnap(groupId);
+    updateProgress();
+    render();
+    if (groups.size === 1 && gameActive) onComplete();
+    return finalId;
+}
+
+// ===== 回転 =====
+function rotateVec(x, y, deg) {
+    switch (((deg % 360) + 360) % 360) {
+        case 90: return { x: -y, y: x };
+        case 180: return { x: -x, y: -y };
+        case 270: return { x: y, y: -x };
+        default: return { x, y };
+    }
+}
+
+// グループ全体を中心まわりに時計回りへ90°回転
+function rotateGroup(groupId, silent = false) {
+    const ids = groups.get(groupId);
+    if (!ids) return;
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id of ids) {
+        const p = pieces[id];
+        const cx = p.x + pieceW / 2, cy = p.y + pieceH / 2;
+        minX = Math.min(minX, cx); maxX = Math.max(maxX, cx);
+        minY = Math.min(minY, cy); maxY = Math.max(maxY, cy);
+    }
+    const gx = (minX + maxX) / 2;
+    const gy = (minY + maxY) / 2;
+    for (const id of ids) {
+        const p = pieces[id];
+        const v = rotateVec(p.x + pieceW / 2 - gx, p.y + pieceH / 2 - gy, 90);
+        p.x = gx + v.x - pieceW / 2;
+        p.y = gy + v.y - pieceH / 2;
+        p.rotation = (p.rotation + 90) % 360;
+    }
+    if (!silent) playSnapSound(900, 0.05);
+}
+
+// ===== スナップ =====
+function checkSnap(groupId) {
+    const threshold = Math.min(pieceW, pieceH) * SNAP_RATIO;
+    let gid = groupId;
+    let snapped = true;
+    let any = false;
+
+    while (snapped) {
+        snapped = false;
+        for (const id of groups.get(gid)) {
+            const p = pieces[id];
+            for (const n of neighbors(p)) {
+                if (n.groupId === gid || n.rotation !== p.rotation) continue;
+
+                // 隣のピースから見た、本来あるべき中心位置（回転を考慮）
+                const v = rotateVec((p.col - n.col) * pieceW, (p.row - n.row) * pieceH, n.rotation);
+                const dx = n.x + v.x - p.x;
+                const dy = n.y + v.y - p.y;
+                if (Math.hypot(dx, dy) < threshold) {
+                    for (const gidPiece of groups.get(gid)) {
+                        pieces[gidPiece].x += dx;
+                        pieces[gidPiece].y += dy;
+                    }
+                    gid = mergeGroups(gid, n.groupId);
+                    snapped = any = true;
+                    break;
+                }
+            }
+            if (snapped) break;
+        }
+    }
+    if (any) playSnapSound();
+    return gid;
+}
+
+function neighbors(p) {
+    const res = [];
+    if (p.row > 0) res.push(pieces[p.id - cols]);
+    if (p.row < rows - 1) res.push(pieces[p.id + cols]);
+    if (p.col > 0) res.push(pieces[p.id - 1]);
+    if (p.col < cols - 1) res.push(pieces[p.id + 1]);
+    return res;
+}
+
+function mergeGroups(a, b) {
+    const ga = groups.get(a);
+    const gb = groups.get(b);
+    const [keepId, keep, drop, dropId] = ga.size >= gb.size ? [a, ga, gb, b] : [b, gb, ga, a];
+    for (const id of drop) {
+        pieces[id].groupId = keepId;
+        keep.add(id);
+    }
+    groups.delete(dropId);
+    // 合体したグループを最前面へ
+    renderOrder = [...renderOrder.filter((id) => !keep.has(id)), ...renderOrder.filter((id) => keep.has(id))];
+    return keepId;
+}
+
+// ===== 盤面外に出たグループを戻す =====
+function groupBounds(groupId) {
+    let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+    for (const id of groups.get(groupId)) {
+        const p = pieces[id];
+        const swap = p.rotation % 180 !== 0;
+        const hw = (swap ? pieceH : pieceW) / 2;
+        const hh = (swap ? pieceW : pieceH) / 2;
+        const cx = p.x + pieceW / 2, cy = p.y + pieceH / 2;
+        minX = Math.min(minX, cx - hw); maxX = Math.max(maxX, cx + hw);
+        minY = Math.min(minY, cy - hh); maxY = Math.max(maxY, cy + hh);
+    }
+    return { minX, minY, maxX, maxY };
+}
+
+function clampGroupIntoView(groupId) {
+    // 少なくとも一部（keep px）が画面内に残るようにする
+    const keep = Math.min(pieceW, pieceH) * 0.6;
+    const b = groupBounds(groupId);
+    let dx = 0, dy = 0;
+    if (b.maxX < keep) dx = keep - b.maxX;
+    else if (b.minX > viewW - keep) dx = viewW - keep - b.minX;
+    if (b.maxY < keep) dy = keep - b.maxY;
+    else if (b.minY > viewH - keep) dy = viewH - keep - b.minY;
+    if (dx || dy) {
+        for (const id of groups.get(groupId)) {
+            pieces[id].x += dx;
+            pieces[id].y += dy;
+        }
+    }
+}
+
+// =====================================================================
+// 進捗・タイマー・完成
+// =====================================================================
+function updateProgress() {
+    const total = pieces.length - 1;
+    const done = pieces.length - groups.size;
+    const pct = total > 0 ? Math.floor((done / total) * 100) : 0;
+    ui.progress.textContent = `${pct}%`;
+    ui.progressBar.style.width = `${pct}%`;
+    ui.status.title = `${done} / ${total} 接続`;
+    ui.status.hidden = pieces.length === 0;
+}
+
+function resetTimer() {
+    stopTimer();
+    timerStart = 0;
+    timerElapsed = 0;
+    ui.timer.textContent = formatTime(0);
+}
+
+function ensureTimer() {
+    if (timerInterval) return;
+    timerStart = Date.now() - timerElapsed;
+    timerInterval = setInterval(() => {
+        timerElapsed = Date.now() - timerStart;
+        ui.timer.textContent = formatTime(timerElapsed);
+    }, 250);
+}
+
+function stopTimer() {
+    if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        timerElapsed = Date.now() - timerStart;
+    }
+}
+
+function formatTime(ms) {
+    const s = Math.floor(ms / 1000);
+    const h = Math.floor(s / 3600);
+    const mm = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const ss = String(s % 60).padStart(2, '0');
+    return h > 0 ? `${h}:${mm}:${ss}` : `${mm}:${ss}`;
+}
+
+function onComplete() {
+    gameActive = false;
+    stopTimer();
+    ui.timer.textContent = formatTime(timerElapsed);
+    ui.shuffleBtn.disabled = true;
+
+    // 完成位置（中央・回転なし）へ揃え、そこから絵を盤面いっぱいに拡大して見せる
+    const o = puzzleOrigin();
+    for (const p of pieces) {
+        p.x = o.x + p.col * pieceW;
+        p.y = o.y + p.row * pieceH;
+        p.rotation = 0;
+    }
+    completeView = { start: performance.now(), from: { x: o.x, y: o.y, w: puzzleW, h: puzzleH } };
+    animateComplete();
+    playCompleteSound();
+
+    ui.clearTime.textContent = formatTime(timerElapsed);
+    ui.clearPieces.textContent = pieces.length;
+    ui.status.hidden = true;
+    setTimeout(() => { if (completeView) ui.completeBar.hidden = false; }, 450);
+}
+
+const COMPLETE_ANIM_MS = 700;
+
+function animateComplete() {
+    render();
+    if (completeView && performance.now() - completeView.start < COMPLETE_ANIM_MS) {
+        requestAnimationFrame(animateComplete);
+    }
+}
+
+// 完成画像を盤面に収まる最大サイズで配置する（下部の完成バーの分は空ける）
+function completeTargetRect() {
+    const marginX = 24, top = 20, bottom = 92;
+    const aw = Math.max(1, viewW - marginX * 2);
+    const ah = Math.max(1, viewH - top - bottom);
+    const s = Math.min(aw / gameImage.width, ah / gameImage.height);
+    const w = gameImage.width * s;
+    const h = gameImage.height * s;
+    return { x: (viewW - w) / 2, y: top + (ah - h) / 2, w, h };
+}
+
+function drawCompleteView(c) {
+    const t = Math.min(1, (performance.now() - completeView.start) / COMPLETE_ANIM_MS);
+    const e = 1 - Math.pow(1 - t, 3); // ease-out
+    const a = completeView.from;
+    const b = completeTargetRect();
+    const x = a.x + (b.x - a.x) * e;
+    const y = a.y + (b.y - a.y) * e;
+    const w = a.w + (b.w - a.w) * e;
+    const h = a.h + (b.h - a.h) * e;
+    const r = 14 * e;
+
+    c.save();
+    c.shadowColor = 'rgba(0, 0, 0, 0.4)';
+    c.shadowBlur = 36 * e;
+    c.shadowOffsetY = 12 * e;
+    roundRectPath(c, x, y, w, h, r);
+    c.fillStyle = '#000';
+    c.fill();
+    c.restore();
+
+    c.save();
+    roundRectPath(c, x, y, w, h, r);
+    c.clip();
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(gameImage, x, y, w, h);
+    c.restore();
+}
+
+function roundRectPath(c, x, y, w, h, r) {
+    c.beginPath();
+    if (c.roundRect) c.roundRect(x, y, w, h, r);
+    else c.rect(x, y, w, h);
+}
+
+// ===== ページ内ダイアログ・通知（alert / confirm は埋め込み環境で使えないことがあるため） =====
+function showConfirm(message, onOk) {
+    const modal = $('confirmModal');
+    $('confirmText').textContent = message;
+    modal.classList.add('show');
+    const close = () => {
+        modal.classList.remove('show');
+        $('confirmOk').onclick = null;
+        $('confirmCancel').onclick = null;
+    };
+    $('confirmOk').onclick = () => { close(); onOk(); };
+    $('confirmCancel').onclick = close;
+}
+
+let toastTimer = null;
+function showToast(message, duration = 3000) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), duration);
+}
+
+// =====================================================================
+// 効果音・全画面
+// =====================================================================
+function getAudio() {
+    if (!settings.sound) return null;
+    try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === 'suspended') audioCtx.resume();
+        return audioCtx;
+    } catch (_) {
+        return null;
+    }
+}
+
+function tone(ac, freq, start, dur, vol) {
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.value = freq;
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    gain.gain.setValueAtTime(vol, start);
+    gain.gain.exponentialRampToValueAtTime(0.001, start + dur);
+    osc.start(start);
+    osc.stop(start + dur);
+}
+
+function playSnapSound(freq = 600, dur = 0.1) {
+    const ac = getAudio();
+    if (ac) tone(ac, freq, ac.currentTime, dur, 0.25);
+}
+
+function playCompleteSound() {
+    const ac = getAudio();
+    if (!ac) return;
+    [523, 659, 784, 1047].forEach((f, i) => tone(ac, f, ac.currentTime + i * 0.15, 0.4, 0.2));
+}
+
+function toggleFullscreen() {
+    const el = document.documentElement;
+    if (!(document.fullscreenElement || document.webkitFullscreenElement)) {
+        (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el)?.catch?.(() => {});
+    } else {
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+    }
+}
+
+document.addEventListener('DOMContentLoaded', init);
