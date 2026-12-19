@@ -3,43 +3,72 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-    <title>ジグソーパズルゲーム</title>
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <title>ジグソーパズル</title>
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
-    <div class="container">
-        <div class="toolbar">
-            <input type="file" id="imageInput" accept="image/*">
-            <select id="difficulty">
-                <option value="12">簡単</option>
-                <option value="24" selected>普通</option>
-                <option value="48">難しい</option>
-                <option value="80">とても難しい</option>
-                <option value="300">エキスパート</option>
-            </select>
-            <span id="pieceInfo" class="info-badge">-</span>
-            <button id="startBtn" disabled>開始</button>
-            <button id="shuffleBtn" disabled>シャッフル</button>
-            <button id="hintBtn" disabled>ヒント</button>
-            <span class="info-badge"><span id="timer">00:00</span></span>
-            <span class="info-badge"><span id="connectedCount">0</span>/<span id="totalConnections">0</span></span>
-            <a href="jigsawplanetClone/index.html" class="nav-link-btn">高機能版</a>
-        </div>
-
-        <div class="game-area">
-            <div class="puzzle-section">
-                <canvas id="puzzleCanvas"></canvas>
+    <div id="app">
+        <header id="toolbar">
+            <div class="group">
+                <label class="file-btn" title="ローカルの画像を選択（画面へのドラッグ＆ドロップも可）">
+                    画像を選択
+                    <input type="file" id="imageFile" accept="image/*">
+                </label>
+                <input type="text" id="imageUrl" placeholder="画像URL" inputmode="url">
+                <button id="loadUrlBtn" type="button">読込</button>
             </div>
-        </div>
 
-        <div id="completeModal" class="modal">
-            <div class="modal-content">
-                <h2>おめでとうございます！</h2>
-                <div id="completeImageContainer">
-                    <img id="completeImage" src="" alt="完成画像">
-                </div>
-                <p>クリア時間: <span id="clearTime"></span></p>
-                <button id="playAgainBtn">もう一度プレイ</button>
+            <div class="sep"></div>
+
+            <div class="group">
+                <select id="difficulty" title="難易度（画像の縦横比に合わせて分割数を自動計算します）">
+                    <option value="12">とても簡単</option>
+                    <option value="24">簡単</option>
+                    <option value="48" selected>普通</option>
+                    <option value="80">難しい</option>
+                    <option value="150">とても難しい</option>
+                    <option value="300">エキスパート</option>
+                </select>
+                <span id="pieceInfo" class="badge">-</span>
+                <button id="startBtn" type="button" class="primary" disabled>開始</button>
+                <button id="shuffleBtn" type="button" disabled title="つながったピースは保ったまま散らばらせます">シャッフル</button>
+            </div>
+
+            <div class="sep"></div>
+
+            <div class="group">
+                <label><input type="checkbox" id="ghostToggle"> ヒント</label>
+                <input type="range" id="ghostOpacity" min="5" max="80" value="35" title="ヒントの濃さ">
+                <label title="右クリック、またはタップで90°回転"><input type="checkbox" id="rotationToggle"> 回転</label>
+                <label><input type="checkbox" id="soundToggle" checked> 効果音</label>
+                <input type="color" id="bgColor" value="#2b3240" title="背景色">
+                <button id="fullscreenBtn" type="button" title="全画面">⛶</button>
+            </div>
+
+            <div class="sep"></div>
+
+            <div class="group">
+                <span class="badge"><span id="timer">00:00</span></span>
+                <span class="badge" id="progress">0%</span>
+            </div>
+        </header>
+
+        <button id="toggleToolbar" type="button" title="ツールバーの表示切替">☰</button>
+
+        <main id="board">
+            <canvas id="gameCanvas"></canvas>
+        </main>
+    </div>
+
+    <div id="completeModal" class="modal">
+        <div class="modal-content">
+            <h2>完成！</h2>
+            <img id="completeImage" alt="完成画像">
+            <p>クリア時間: <span id="clearTime"></span>（<span id="clearPieces"></span>ピース）</p>
+            <div class="modal-buttons">
+                <button id="playAgainBtn" type="button" class="primary">もう一度</button>
+                <button id="closeModalBtn" type="button">閉じる</button>
             </div>
         </div>
     </div>
