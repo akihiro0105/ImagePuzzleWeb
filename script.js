@@ -122,6 +122,11 @@ function init() {
     });
     ui.rotationToggle.addEventListener('change', () => {
         settings.rotation = ui.rotationToggle.checked; saveSettings();
+        // 回転をオフにしたら、回っているピースを元の向きに戻す
+        if (!settings.rotation && gameActive) {
+            resetRotations();
+            render();
+        }
     });
     ui.soundToggle.addEventListener('change', () => {
         settings.sound = ui.soundToggle.checked; saveSettings();
@@ -527,6 +532,7 @@ function scatterPieces() {
 // つながりを保ったまま、各グループを盤面内のランダムな位置へ
 function shuffleGroups() {
     if (!gameActive) return;
+    if (!settings.rotation) resetRotations();
     const margin = tabSize + 6;
     for (const [gid, ids] of groups) {
         const b = groupBounds(gid);
@@ -544,8 +550,20 @@ function shuffleGroups() {
             pieces[ids.values().next().value].rotation = randomRotation();
         }
     }
-    shuffleArray(renderOrder);
+    // 重なり順はグループ単位で混ぜる（グループのピースを連続して描くため）
+    const order = [...groups.values()];
+    shuffleArray(order);
+    renderOrder = order.flatMap((ids) => renderOrder.filter((id) => ids.has(id)));
     render();
+}
+
+// 全グループを回転なし（0°）の向きへ戻す
+function resetRotations() {
+    for (const [gid, ids] of groups) {
+        const first = pieces[ids.values().next().value];
+        for (let i = 0; i < 3 && first.rotation !== 0; i++) rotateGroup(gid, true);
+        clampGroupIntoView(gid);
+    }
 }
 
 function shuffleArray(a) {
@@ -840,7 +858,7 @@ function rotateVec(x, y, deg) {
 }
 
 // グループ全体を中心まわりに時計回りへ90°回転
-function rotateGroup(groupId) {
+function rotateGroup(groupId, silent = false) {
     const ids = groups.get(groupId);
     if (!ids) return;
     let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -859,7 +877,7 @@ function rotateGroup(groupId) {
         p.y = gy + v.y - pieceH / 2;
         p.rotation = (p.rotation + 90) % 360;
     }
-    playSnapSound(900, 0.05);
+    if (!silent) playSnapSound(900, 0.05);
 }
 
 // ===== スナップ =====
