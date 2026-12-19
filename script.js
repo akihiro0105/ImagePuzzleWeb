@@ -14,7 +14,9 @@ const SNAP_RATIO = 0.22;       // ピース短辺に対するスナップ距離
 const PUZZLE_FILL = 0.8;       // 完成サイズが盤面に占める割合
 const TAP_MAX_MOVE = 6;        // タップ判定の最大移動量(px)
 const TAP_MAX_MS = 300;        // タップ判定の最大時間(ms)
-const MAX_DPR = 2;             // 描画解像度の上限（iPad の負荷対策）
+const GHOST_OPACITY = 0.5;     // ヒント（完成図）の濃さ
+const MAX_DPR = 2;
+const UI_FONT = "-apple-system, BlinkMacSystemFont, 'Hiragino Sans', 'Helvetica Neue', 'Noto Sans JP', sans-serif";             // 描画解像度の上限（iPad の負荷対策）
 const STORAGE_KEY = 'jigsaw-settings';
 
 // ===== DOM =====
@@ -28,13 +30,14 @@ const ui = {
     startBtn: $('startBtn'),
     shuffleBtn: $('shuffleBtn'),
     ghostToggle: $('ghostToggle'),
-    ghostOpacity: $('ghostOpacity'),
     rotationToggle: $('rotationToggle'),
     soundToggle: $('soundToggle'),
     bgColor: $('bgColor'),
     fullscreenBtn: $('fullscreenBtn'),
     timer: $('timer'),
     progress: $('progress'),
+    progressBar: $('progressBar'),
+    status: $('status'),
     toolbar: $('toolbar'),
     toggleToolbar: $('toggleToolbar'),
     modal: $('completeModal'),
@@ -76,10 +79,9 @@ let audioCtx = null;
 const settings = {
     difficulty: '48',
     ghost: false,
-    ghostOpacity: 35,
     rotation: false,
     sound: true,
-    bgColor: '#2b3240',
+    bgColor: '#2c2c2e',
 };
 
 // =====================================================================
@@ -116,9 +118,6 @@ function init() {
     ui.ghostToggle.addEventListener('change', () => {
         settings.ghost = ui.ghostToggle.checked; saveSettings(); render();
     });
-    ui.ghostOpacity.addEventListener('input', () => {
-        settings.ghostOpacity = Number(ui.ghostOpacity.value); saveSettings(); render();
-    });
     ui.rotationToggle.addEventListener('change', () => {
         settings.rotation = ui.rotationToggle.checked; saveSettings();
     });
@@ -152,6 +151,7 @@ function init() {
     window.addEventListener('orientationchange', () => setTimeout(handleResize, 150));
     if (window.ResizeObserver) new ResizeObserver(handleResize).observe(board);
 
+    updateProgress();
     handleResize();
 }
 
@@ -159,6 +159,7 @@ function init() {
 function loadSettings() {
     try {
         Object.assign(settings, JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}'));
+        delete settings.ghostOpacity; // 旧バージョンの設定（現在は固定値）
     } catch (_) { /* 無視 */ }
 }
 
@@ -171,7 +172,6 @@ function applySettingsToUI() {
         ui.difficulty.value = String(settings.difficulty);
     }
     ui.ghostToggle.checked = !!settings.ghost;
-    ui.ghostOpacity.value = settings.ghostOpacity;
     ui.rotationToggle.checked = !!settings.rotation;
     ui.soundToggle.checked = !!settings.sound;
     ui.bgColor.value = settings.bgColor;
@@ -591,7 +591,7 @@ function drawScene(c, excludeIds) {
     if (settings.ghost && boardImage) {
         const o = puzzleOrigin();
         c.save();
-        c.globalAlpha = settings.ghostOpacity / 100;
+        c.globalAlpha = GHOST_OPACITY;
         c.drawImage(boardImage, o.x, o.y, puzzleW, puzzleH);
         c.restore();
         c.strokeStyle = 'rgba(255, 255, 255, 0.25)';
@@ -606,24 +606,53 @@ function drawScene(c, excludeIds) {
 }
 
 function drawIdleScreen(c) {
+    const dark = isDarkColor(settings.bgColor);
+    const ink = dark ? 'rgba(245, 245, 247, 0.92)' : 'rgba(29, 29, 31, 0.9)';
+    const ink2 = dark ? 'rgba(235, 235, 245, 0.6)' : 'rgba(60, 60, 67, 0.6)';
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     if (image) {
-        const s = Math.min(viewW * 0.7 / image.width, viewH * 0.7 / image.height);
+        // プレビュー（角丸・影付き）
+        const s = Math.min(viewW * 0.68 / image.width, (viewH * 0.68 - 40) / image.height);
         const w = image.width * s;
         const h = image.height * s;
+        const x = (viewW - w) / 2;
+        const y = (viewH - h) / 2 - 24;
+        const r = Math.min(18, w / 8, h / 8);
         c.save();
-        c.globalAlpha = 0.85;
-        c.drawImage(image, (viewW - w) / 2, (viewH - h) / 2 - 16, w, h);
+        c.shadowColor = 'rgba(0, 0, 0, 0.35)';
+        c.shadowBlur = 30;
+        c.shadowOffsetY = 10;
+        c.beginPath();
+        c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h);
+        c.fillStyle = '#000';
+        c.fill();
         c.restore();
-        c.fillStyle = '#ddd';
-        c.font = 'bold 16px sans-serif';
-        c.fillText('ピース数を選んで「開始」を押してください', viewW / 2, (viewH + h) / 2 + 8);
+        c.save();
+        c.beginPath();
+        c.roundRect ? c.roundRect(x, y, w, h, r) : c.rect(x, y, w, h);
+        c.clip();
+        c.drawImage(image, x, y, w, h);
+        c.restore();
+        c.fillStyle = ink2;
+        c.font = `500 15px ${UI_FONT}`;
+        c.fillText('ピース数を選んで「開始」を押してください', viewW / 2, y + h + 32);
     } else {
-        c.fillStyle = '#aaa';
-        c.font = '18px sans-serif';
-        c.fillText('画像をコピーして「画像を貼り付け」を押してください', viewW / 2, viewH / 2);
+        c.fillStyle = ink;
+        c.font = `600 22px ${UI_FONT}`;
+        c.fillText('ジグソーパズル', viewW / 2, viewH / 2 - 16);
+        c.fillStyle = ink2;
+        c.font = `400 15px ${UI_FONT}`;
+        c.fillText('画像をコピーして「画像を貼り付け」を押してください', viewW / 2, viewH / 2 + 16);
     }
+}
+
+function isDarkColor(hex) {
+    const m = /^#?([0-9a-f]{6})$/i.exec(hex || '');
+    if (!m) return true;
+    const n = parseInt(m[1], 16);
+    const lum = 0.2126 * (n >> 16) + 0.7152 * ((n >> 8) & 255) + 0.0722 * (n & 255);
+    return lum < 140;
 }
 
 function drawPiece(c, p, withShadow, highlight) {
@@ -900,8 +929,11 @@ function clampGroupIntoView(groupId) {
 function updateProgress() {
     const total = pieces.length - 1;
     const done = pieces.length - groups.size;
-    ui.progress.textContent = total > 0 ? `${Math.floor((done / total) * 100)}%` : '0%';
-    ui.progress.title = `${done} / ${total} 接続`;
+    const pct = total > 0 ? Math.floor((done / total) * 100) : 0;
+    ui.progress.textContent = `${pct}%`;
+    ui.progressBar.style.width = `${pct}%`;
+    ui.status.title = `${done} / ${total} 接続`;
+    ui.status.hidden = pieces.length === 0;
 }
 
 function resetTimer() {

@@ -1,7 +1,51 @@
+/* =====================================================================
+   Apple 風デザイン（システムフォント・すりガラス素材・カプセル型ボタン・スイッチ）
+   ===================================================================== */
+:root {
+    color-scheme: dark;
+    --accent: #0a84ff;
+    --accent-press: #0071e3;
+    --red: #ff453a;
+    --label: #f5f5f7;
+    --label-2: rgba(235, 235, 245, 0.6);
+    --fill: rgba(120, 120, 128, 0.32);
+    --fill-hover: rgba(120, 120, 128, 0.44);
+    --tint: rgba(10, 132, 255, 0.18);
+    --tint-hover: rgba(10, 132, 255, 0.28);
+    --separator: rgba(84, 84, 88, 0.6);
+    --material: rgba(30, 30, 32, 0.72);
+    --material-thick: rgba(44, 44, 46, 0.86);
+    --switch-off: rgba(120, 120, 128, 0.36);
+    --shadow: 0 8px 32px rgba(0, 0, 0, 0.35);
+    --page: #1c1c1e;
+}
+
+@media (prefers-color-scheme: light) {
+    :root {
+        color-scheme: light;
+        --accent: #007aff;
+        --accent-press: #0062cc;
+        --red: #ff3b30;
+        --label: #1d1d1f;
+        --label-2: rgba(60, 60, 67, 0.6);
+        --fill: rgba(120, 120, 128, 0.14);
+        --fill-hover: rgba(120, 120, 128, 0.22);
+        --tint: rgba(0, 122, 255, 0.12);
+        --tint-hover: rgba(0, 122, 255, 0.2);
+        --separator: rgba(60, 60, 67, 0.2);
+        --material: rgba(246, 246, 248, 0.72);
+        --material-thick: rgba(255, 255, 255, 0.9);
+        --switch-off: rgba(120, 120, 128, 0.18);
+        --shadow: 0 8px 32px rgba(0, 0, 0, 0.15);
+        --page: #f2f2f7;
+    }
+}
+
 * {
     margin: 0;
     padding: 0;
     box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -14,10 +58,12 @@ body {
     position: fixed;
     inset: 0;
     overflow: hidden;
-    background: #1a1d26;
-    color: #eee;
-    font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Hiragino Sans', 'Noto Sans JP', sans-serif;
-    font-size: 13px;
+    background: var(--page);
+    color: var(--label);
+    font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Hiragino Sans', 'Hiragino Kaku Gothic ProN', 'Helvetica Neue', 'Noto Sans JP', sans-serif;
+    font-size: 14px;
+    letter-spacing: -0.01em;
+    -webkit-font-smoothing: antialiased;
     -webkit-text-size-adjust: 100%;
 }
 
@@ -26,10 +72,8 @@ body {
     height: calc(var(--vh, 1vh) * 100);
     display: flex;
     flex-direction: column;
-    padding-top: env(safe-area-inset-top);
     padding-left: env(safe-area-inset-left);
     padding-right: env(safe-area-inset-right);
-    padding-bottom: env(safe-area-inset-bottom);
 }
 
 @supports (height: 100dvh) {
@@ -38,16 +82,37 @@ body {
     }
 }
 
+.icon {
+    width: 17px;
+    height: 17px;
+    flex: none;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.8;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+}
+
+.glass {
+    background: var(--material);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+}
+
 /* ===== Toolbar ===== */
 #toolbar {
+    position: relative;
+    z-index: 20;
     flex-shrink: 0;
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px 8px;
-    padding: 6px 44px 6px 10px;
-    background: rgba(20, 22, 30, 0.95);
-    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    gap: 8px 14px;
+    padding: calc(env(safe-area-inset-top) + 8px) 100px 8px 12px;
+    background: var(--material);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    border-bottom: 0.5px solid var(--separator);
 }
 
 #toolbar.collapsed {
@@ -58,91 +123,212 @@ body {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 6px;
+    gap: 8px;
 }
 
-#toolbar .sep {
-    width: 1px;
-    height: 20px;
-    background: rgba(255, 255, 255, 0.15);
+#toolbar .options {
+    gap: 6px 14px;
 }
 
-#toolbar label {
+/* ===== Buttons ===== */
+.btn {
     display: inline-flex;
     align-items: center;
-    gap: 4px;
+    justify-content: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--label);
+    font: inherit;
+    font-size: 14px;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
+    transition: background-color 0.15s, transform 0.1s, opacity 0.15s;
 }
 
-button,
+.btn:hover:not(:disabled) {
+    background: var(--fill-hover);
+}
+
+.btn:active:not(:disabled) {
+    transform: scale(0.96);
+}
+
+.btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+}
+
+.btn:focus-visible,
+select:focus-visible,
+.switch input:focus-visible,
+.alert-buttons button:focus-visible {
+    outline: 3px solid var(--tint-hover);
+    outline-offset: 2px;
+}
+
+.btn.primary {
+    background: var(--accent);
+    color: #fff;
+    font-weight: 600;
+}
+
+.btn.primary:hover:not(:disabled) {
+    background: var(--accent-press);
+}
+
+.btn.tinted {
+    background: var(--tint);
+    color: var(--accent);
+    font-weight: 600;
+}
+
+.btn.tinted:hover:not(:disabled) {
+    background: var(--tint-hover);
+}
+
+.btn.round {
+    width: 34px;
+    height: 34px;
+    padding: 0;
+    background: var(--material-thick);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18), inset 0 0 0 0.5px var(--separator);
+}
+
+.corner {
+    position: fixed;
+    top: calc(env(safe-area-inset-top) + 7px);
+    right: calc(env(safe-area-inset-right) + 10px);
+    z-index: 40;
+    display: flex;
+    gap: 8px;
+}
+
+/* ===== Select（ポップアップボタン風） ===== */
+.select-wrap {
+    position: relative;
+}
+
+.select-wrap::after {
+    content: '';
+    position: absolute;
+    right: 13px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    border-right: 1.8px solid var(--label-2);
+    border-bottom: 1.8px solid var(--label-2);
+    transform: translateY(-70%) rotate(45deg);
+    pointer-events: none;
+}
+
 select {
+    -webkit-appearance: none;
+    appearance: none;
+    height: 32px;
+    padding: 0 34px 0 14px;
+    border: 0;
+    border-radius: 999px;
+    background: var(--fill);
+    color: var(--label);
     font: inherit;
-    font-size: 12px;
-    color: #eee;
-    background: #3a3f4d;
-    border: 1px solid #555b6b;
-    border-radius: 4px;
-    padding: 4px 9px;
-    line-height: 1.3;
-}
-
-button,
-select {
+    font-size: 14px;
+    font-weight: 500;
     cursor: pointer;
 }
 
-button:hover:not(:disabled) {
-    background: #4a5061;
+select option {
+    background: var(--page);
+    color: var(--label);
 }
 
-button:disabled {
-    opacity: 0.45;
-    cursor: not-allowed;
+/* ===== Switch（iOS トグル） ===== */
+.switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
 }
 
-button.primary {
-    background: linear-gradient(135deg, #e94560, #ff6b6b);
-    border-color: transparent;
-    font-weight: bold;
+.switch input {
+    -webkit-appearance: none;
+    appearance: none;
+    position: relative;
+    width: 42px;
+    height: 26px;
+    flex: none;
+    border-radius: 999px;
+    background: var(--switch-off);
+    cursor: pointer;
+    transition: background-color 0.2s;
 }
 
-button.primary:hover:not(:disabled) {
-    background: linear-gradient(135deg, #f05670, #ff7b7b);
+.switch input::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    background: #fff;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+    transition: transform 0.22s cubic-bezier(0.3, 0.7, 0.4, 1);
 }
 
-
-#toolbar input[type="range"] {
-    width: 64px;
+.switch input:checked {
+    background: #34c759;
 }
 
-#toolbar input[type="color"] {
-    width: 28px;
-    height: 24px;
+.switch input:checked::after {
+    transform: translateX(16px);
+}
+
+/* ===== Color swatch ===== */
+.swatch {
+    display: inline-flex;
+    width: 26px;
+    height: 26px;
+    border-radius: 50%;
+    padding: 2px;
+    background: conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #5ac8fa, #007aff, #af52de, #ff2d55, #ff3b30);
+    cursor: pointer;
+}
+
+.swatch input {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 100%;
+    border: 2px solid var(--page);
+    border-radius: 50%;
     padding: 0;
-    border: 1px solid #555b6b;
-    border-radius: 4px;
     background: none;
     cursor: pointer;
 }
 
-.badge {
-    padding: 3px 8px;
-    background: rgba(0, 0, 0, 0.35);
-    border-radius: 4px;
-    color: #4ecdc4;
-    font-weight: bold;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
+.swatch input::-webkit-color-swatch-wrapper {
+    padding: 0;
 }
 
-#toggleToolbar {
-    position: fixed;
-    top: calc(env(safe-area-inset-top) + 5px);
-    right: calc(env(safe-area-inset-right) + 8px);
-    z-index: 50;
-    padding: 2px 8px;
-    background: rgba(30, 32, 42, 0.85);
+.swatch input::-webkit-color-swatch {
+    border: 0;
+    border-radius: 50%;
+}
+
+.swatch input::-moz-color-swatch {
+    border: 0;
+    border-radius: 50%;
 }
 
 /* ===== Board ===== */
@@ -151,20 +337,6 @@ button.primary:hover:not(:disabled) {
     min-height: 0;
     position: relative;
     overflow: hidden;
-}
-
-#board.drop-target::after {
-    content: 'ここに画像をドロップ';
-    position: absolute;
-    inset: 10px;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    border: 3px dashed #4ecdc4;
-    border-radius: 12px;
-    background: rgba(78, 205, 196, 0.12);
-    font-size: 20px;
-    pointer-events: none;
 }
 
 #gameCanvas {
@@ -183,117 +355,284 @@ button.primary:hover:not(:disabled) {
     cursor: grabbing;
 }
 
-/* ===== Completion modal ===== */
+#board.drop-target::after {
+    content: 'ここに画像をドロップ';
+    position: absolute;
+    inset: 12px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--accent);
+    border-radius: 20px;
+    background: var(--tint);
+    color: var(--accent);
+    font-size: 20px;
+    font-weight: 600;
+    pointer-events: none;
+}
+
+/* ===== Status HUD（タイマー・進捗） ===== */
+#status {
+    position: absolute;
+    left: 50%;
+    bottom: calc(env(safe-area-inset-bottom) + 14px);
+    transform: translateX(-50%);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    height: 36px;
+    padding: 0 16px;
+    border-radius: 999px;
+    box-shadow: var(--shadow), inset 0 0 0 0.5px var(--separator);
+    font-size: 14px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+    white-space: nowrap;
+}
+
+#status .icon {
+    width: 16px;
+    height: 16px;
+    color: var(--label-2);
+}
+
+.meter {
+    width: 72px;
+    height: 5px;
+    border-radius: 999px;
+    background: var(--switch-off);
+    overflow: hidden;
+}
+
+#progressBar {
+    display: block;
+    width: 0;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--accent);
+    transition: width 0.35s ease;
+}
+
+#progress {
+    min-width: 36px;
+    text-align: right;
+    color: var(--label-2);
+}
+
+/* ===== Modals ===== */
 .modal {
     display: none;
     position: fixed;
     inset: 0;
     z-index: 100;
-    background: rgba(0, 0, 0, 0.7);
+    padding: 20px;
+    background: rgba(0, 0, 0, 0.4);
     justify-content: center;
     align-items: center;
-    backdrop-filter: blur(4px);
-    -webkit-backdrop-filter: blur(4px);
 }
 
 .modal.show {
     display: flex;
+    animation: fadeIn 0.2s ease;
 }
 
-.modal-content {
+.modal.show > * {
+    animation: popIn 0.32s cubic-bezier(0.2, 0.9, 0.3, 1.15);
+}
+
+@keyframes fadeIn {
+    from { opacity: 0; }
+}
+
+@keyframes popIn {
+    from {
+        transform: scale(0.9);
+        opacity: 0;
+    }
+}
+
+.sheet {
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 12px;
-    max-width: 92vw;
+    gap: 14px;
+    max-width: min(92vw, 720px);
     max-height: 92vh;
-    padding: 24px;
-    background: linear-gradient(135deg, #1a1a2e, #16213e);
-    border: 2px solid #e94560;
-    border-radius: 16px;
+    padding: 28px 28px 22px;
+    border-radius: 28px;
+    background: var(--material-thick);
+    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    backdrop-filter: saturate(180%) blur(30px);
+    box-shadow: var(--shadow), inset 0 0 0 0.5px var(--separator);
     text-align: center;
-    animation: modalPop 0.3s ease;
 }
 
-@keyframes modalPop {
-    from {
-        transform: scale(0.85);
-        opacity: 0;
-    }
-    to {
-        transform: scale(1);
-        opacity: 1;
-    }
-}
-
-.modal-content h2 {
-    color: #4ecdc4;
-    font-size: 2rem;
+.sheet h2 {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
 }
 
 #completeImage {
     max-width: 100%;
-    max-height: 60vh;
+    max-height: 58vh;
     min-height: 0;
     object-fit: contain;
-    border-radius: 8px;
-    box-shadow: 0 10px 40px rgba(0, 0, 0, 0.5);
+    border-radius: 14px;
+    box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
 }
 
-.modal-content p {
-    font-size: 1.1rem;
+.sheet .sub {
+    color: var(--label-2);
+    font-size: 16px;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
 }
 
-.modal-buttons {
+.sheet-buttons {
     display: flex;
     gap: 10px;
+    margin-top: 4px;
 }
 
-.modal-buttons button {
-    padding: 10px 28px;
-    font-size: 1rem;
+.sheet-buttons .btn {
+    height: 44px;
+    min-width: 128px;
+    font-size: 16px;
 }
 
-.modal-content.dialog {
-    border-color: #555b6b;
-    padding: 20px 24px;
+/* iOS アラート */
+.alert {
+    width: 280px;
+    border-radius: 16px;
+    overflow: hidden;
+    background: var(--material-thick);
+    -webkit-backdrop-filter: saturate(180%) blur(30px);
+    backdrop-filter: saturate(180%) blur(30px);
+    box-shadow: var(--shadow);
+    text-align: center;
 }
 
+.alert p {
+    padding: 20px 18px 18px;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 1.4;
+}
+
+.alert-buttons {
+    display: flex;
+    border-top: 0.5px solid var(--separator);
+}
+
+.alert-buttons button {
+    flex: 1;
+    height: 46px;
+    border: 0;
+    background: none;
+    color: var(--accent);
+    font: inherit;
+    font-size: 16px;
+    cursor: pointer;
+}
+
+.alert-buttons button + button {
+    border-left: 0.5px solid var(--separator);
+}
+
+.alert-buttons button:hover {
+    background: var(--fill);
+}
+
+.alert-buttons .destructive {
+    color: var(--red);
+    font-weight: 600;
+}
+
+/* ===== Toast（HUD） ===== */
 #toast {
-    position: fixed;
+    position: absolute;
     left: 50%;
-    bottom: calc(env(safe-area-inset-bottom) + 24px);
-    transform: translateX(-50%);
+    top: 14px;
+    transform: translate(-50%, -8px);
     z-index: 200;
-    max-width: 90vw;
-    padding: 10px 18px;
-    border-radius: 8px;
-    background: rgba(20, 22, 30, 0.95);
-    border: 1px solid #e94560;
+    max-width: min(90vw, 560px);
+    padding: 11px 20px;
+    border-radius: 22px;
+    background: var(--material-thick);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    backdrop-filter: saturate(180%) blur(20px);
+    box-shadow: var(--shadow), inset 0 0 0 0.5px var(--separator);
     font-size: 14px;
+    font-weight: 500;
+    line-height: 1.4;
+    text-align: center;
     opacity: 0;
     pointer-events: none;
-    transition: opacity 0.25s;
+    transition: opacity 0.25s, transform 0.25s;
 }
 
 #toast.show {
     opacity: 1;
+    transform: translate(-50%, 0);
 }
 
 @media (max-width: 600px) {
+    /* 狭い画面: 「貼り付け」/「ピース数・開始・シャッフル」/「スイッチ類」の3行 */
     #toolbar {
-        gap: 4px 6px;
-        padding: 4px 40px 4px 6px;
+        gap: 8px;
+        padding: calc(env(safe-area-inset-top) + 7px) 8px 8px;
     }
 
-    #toolbar .sep {
+    #toolbar .group {
+        flex-basis: 100%;
+    }
+
+    #toolbar .group:not(.options) {
+        flex-wrap: nowrap;
+    }
+
+    .select-wrap {
+        flex: 1;
+        min-width: 0;
+    }
+
+    select {
+        width: 100%;
+    }
+
+    .btn,
+    select {
+        font-size: 13px;
+    }
+
+    .btn {
+        padding: 0 12px;
+    }
+
+    #shuffleBtn span {
         display: none;
     }
 
-    button,
-    select {
-        font-size: 11px;
-        padding: 3px 6px;
+    #toolbar .options {
+        gap: 6px 10px;
     }
 
+    .switch {
+        font-size: 13px;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation: none !important;
+        transition: none !important;
+    }
+}
+
+#status[hidden] {
+    display: none;
 }
