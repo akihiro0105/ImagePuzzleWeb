@@ -230,7 +230,16 @@ function loadImageFile(file, message) {
 
 function loadImage(src, onSuccess, onFail) {
     const img = new Image();
+    let blockedByPolicy = false;
+    // 表示環境のセキュリティ設定（CSP）で外部画像が止められたかを検出
+    const onViolation = (e) => {
+        if (e.blockedURI && src.startsWith(e.blockedURI)) blockedByPolicy = true;
+    };
+    document.addEventListener('securitypolicyviolation', onViolation);
+    const cleanup = () => document.removeEventListener('securitypolicyviolation', onViolation);
+
     img.onload = () => {
+        cleanup();
         if (onSuccess) onSuccess();
         image = img;
         imageSrc = src;
@@ -239,11 +248,25 @@ function loadImage(src, onSuccess, onFail) {
         if (!gameActive) render();
     };
     img.onerror = () => {
-        if (onFail) onFail();
-        showToast('画像の読み込みに失敗しました。');
+        // violation イベントは onerror の直後に届くことがあるため少し待つ
+        setTimeout(() => {
+            cleanup();
+            if (onFail) onFail();
+            if (blockedByPolicy) {
+                showToast('コピーされていたのは画像のURLで、この表示環境ではURLから画像を読み込めません。' +
+                    '画像を写真アプリに保存してから、写真アプリで「コピー」して貼り付けてください。', 9000);
+            } else if (/^https?:/i.test(src)) {
+                showToast('コピーされていた画像のURLから読み込めませんでした。' +
+                    '画像を写真アプリに保存してから、写真アプリで「コピー」して貼り付けてください。', 8000);
+            } else {
+                showToast('画像の読み込みに失敗しました。');
+            }
+        }, 50);
     };
     img.src = src;
 }
+
+const PASTED = '貼り付けた画像を読み込みました';
 
 // 貼り付け・ドロップされたデータから画像データを取り出す
 function extractImageFile(dt) {
@@ -253,43 +276,153 @@ function extractImageFile(dt) {
         null;
 }
 
-function noImageMessage() {
-    return navigator.maxTouchPoints > 1
-        ? '画像データが見つかりません。画像を長押しして「コピー」してから貼り付けてください。'
-        : '画像データが見つかりません。画像を右クリック→「画像をコピー」してから貼り付けてください。';
+// 画像データが無い場合の代わり: コピーされた内容（HTML の <img> / URL）から画像の URL を探す
+function findImageUrl({ html = '', uriList = '', text = '' }) {
+    if (html) {
+        const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]');
+        const src = img && img.getAttribute('src');
+        if (src && /^(https?:|data:image\/)/i.test(src)) return src;
+    }
+    const uri = uriList.split(/\r?\n/).map((l) => l.trim()).find((l) => l && !l.startsWith('#'));
+    if (uri && /^(https?:|data:image\/)/i.test(uri)) return uri;
+    const t = text.trim();
+    if (/^(https?:\/\/\S+|data:image\/\S+)$/i.test(t)) return t;
+    return null;
 }
 
-// クリップボードの画像を取り出す（「画像を貼り付け」ボタン / Ctrl+V / ⌘V）
+function noImageMessage(types) {
+    const how = navigator.maxTouchPoints > 1
+        ? '画像を長押しして「コピー」してから貼り付けてください。'
+        : '画像を右クリック→「画像をコピー」してから貼り付けてください。';
+    const detail = types && types.length ? `（クリップボードの内容: ${types.join(', ')}）` : '';
+    return `画像が見つかりません。${how}${detail}`;
+}
+
+// クリップボードの画像を取り出す（「画像を貼り付け」ボタン / Ctrl+V / ⌘V / 予備の貼り付け枠）
 function setupPaste() {
+    const target = $('pasteTarget');
+
     document.addEventListener('paste', (e) => {
-        const file = extractImageFile(e.clipboardData);
-        e.preventDefault();
-        if (file) loadImageFile(file, '貼り付けた画像を読み込みました');
-        else showToast(noImageMessage(), 6000);
+        const dt = e.clipboardData;
+        const inSheet = target.contains(e.target);
+        const file = extractImageFile(dt);
+        const url = !file && dt && findImageUrl({
+            html: dt.getData('text/html'),
+            uriList: dt.getData('text/uri-list'),
+            text: dt.getData('text/plain'),
+        });
+        if (file || url || !inSheet) e.preventDefault();
+
+        if (file) {
+            closePasteSheet();
+            loadImageFile(file, PASTED);
+        } else if (url) {
+            closePasteSheet();
+            loadImage(url, () => showToast(PASTED));
+        } else if (inSheet) {
+            // 画像データを渡してこないブラウザ向け: 枠に貼り付けられた <img> から読み込む
+            setTimeout(() => {
+                const img = target.querySelector('img[src]');
+                const src = img && img.getAttribute('src');
+                resetPasteTarget();
+                if (src) {
+                    closePasteSheet();
+                    loadImage(src, () => showToast(PASTED));
+                } else {
+                    showToast(noImageMessage(dt ? [...dt.types] : []), 8000);
+                }
+            }, 60);
+        } else {
+            showToast(noImageMessage(dt ? [...dt.types] : []), 8000);
+        }
+    });
+
+    // 枠には画像の貼り付け以外を入力させない
+    target.addEventListener('beforeinput', (e) => {
+        if (e.inputType !== 'insertFromPaste') e.preventDefault();
+    });
+    $('pasteCancel').addEventListener('click', closePasteSheet);
+    $('pasteModal').addEventListener('click', (e) => {
+        if (e.target.id === 'pasteModal') closePasteSheet();
     });
 
     ui.pasteBtn.addEventListener('click', pasteFromClipboard);
 }
 
+function resetPasteTarget() {
+    $('pasteTarget').textContent = 'ここを長押し';
+}
+
+function openPasteSheet() {
+    resetPasteTarget();
+    $('pasteModal').classList.add('show');
+    $('pasteTarget').focus({ preventScroll: true });
+}
+
+function closePasteSheet() {
+    const modal = $('pasteModal');
+    if (!modal.classList.contains('show')) return;
+    modal.classList.remove('show');
+    $('pasteTarget').blur();
+}
+
 async function pasteFromClipboard() {
+    let items;
     try {
         if (!navigator.clipboard?.read) throw new Error('unsupported');
-        for (const item of await navigator.clipboard.read()) {
-            const type = item.types.find((t) => t.startsWith('image/'));
-            if (type) {
-                const blob = await item.getType(type);
-                loadImageFile(new File([blob], 'clipboard', { type }), '貼り付けた画像を読み込みました');
-                return;
-            }
-        }
-        showToast(noImageMessage(), 6000);
+        items = await navigator.clipboard.read();
     } catch (_) {
         // 読み取りが許可されなかった場合など
+        if (navigator.maxTouchPoints > 1) {
+            openPasteSheet();
+            return;
+        }
         const mac = /Mac|iPhone|iPad/.test(navigator.platform);
         showToast(navigator.maxTouchPoints > 1
-            ? 'クリップボードを読み取れませんでした。表示される「ペースト」を押して許可してください。'
-            : `クリップボードを読み取れませんでした。${mac ? '⌘' : 'Ctrl'}+V で貼り付けてください。`, 6000);
+            ? 'クリップボードを読み取れませんでした。ボタンを押した後に表示される「ペースト」を押してください。'
+            : `クリップボードを読み取れませんでした。${mac ? '⌘' : 'Ctrl'}+V で貼り付けてください。`, 7000);
+        return;
     }
+
+    const allTypes = [...new Set(items.flatMap((i) => [...i.types]))];
+
+    // 1. 画像データ（形式が複数あれば、取り出せるものを順に試す）
+    for (const item of items) {
+        for (const type of item.types.filter((t) => t.startsWith('image/'))) {
+            try {
+                const blob = await item.getType(type);
+                if (blob && blob.size > 0) {
+                    loadImageFile(new File([blob], 'clipboard', { type: blob.type || type }), PASTED);
+                    return;
+                }
+            } catch (_) { /* 次の形式を試す */ }
+        }
+    }
+
+    // 2. 画像データが無い場合（WebP 画像などで URL だけがコピーされることがある）は URL から読み込む
+    const readText = async (item, type) => {
+        if (!item.types.includes(type)) return '';
+        try { return await (await item.getType(type)).text(); } catch (_) { return ''; }
+    };
+    for (const item of items) {
+        const url = findImageUrl({
+            html: await readText(item, 'text/html'),
+            uriList: await readText(item, 'text/uri-list'),
+            text: await readText(item, 'text/plain'),
+        });
+        if (url) {
+            loadImage(url, () => showToast(PASTED));
+            return;
+        }
+    }
+
+    // iPad などでは、埋め込み表示のときにボタンからは画像を受け取れないことがある。
+    // 長押しの「ペースト」は別の経路で画像を受け取れるので、貼り付け枠を出す
+    if (navigator.maxTouchPoints > 1 && !allTypes.some((t) => t.startsWith('text/'))) {
+        openPasteSheet();
+        return;
+    }
+    showToast(noImageMessage(allTypes), 8000);
 }
 
 function setupDragAndDrop() {

@@ -510,6 +510,39 @@ select option {
     line-height: 1.4;
 }
 
+.paste-sheet {
+    width: 300px;
+}
+
+.paste-sheet p {
+    padding-bottom: 12px;
+}
+
+#pasteTarget {
+    margin: 0 18px 18px;
+    padding: 28px 12px;
+    border: 2px dashed var(--accent);
+    border-radius: 12px;
+    background: var(--fill);
+    color: var(--label-2);
+    font-size: 15px;
+    overflow: hidden;
+    max-height: 120px;
+    -webkit-user-select: text;
+    user-select: text;
+    caret-color: transparent;
+    outline: none;
+}
+
+#pasteTarget:focus {
+    background: var(--tint-hover);
+}
+
+#pasteTarget img {
+    max-width: 100%;
+    max-height: 80px;
+}
+
 .alert-buttons {
     display: flex;
     border-top: 0.5px solid var(--separator);
