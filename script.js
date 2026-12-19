@@ -112,8 +112,10 @@ function init() {
         updatePieceInfo();
     });
     ui.startBtn.addEventListener('click', () => {
-        if (gameActive && groups.size < pieces.length &&
-            !confirm('進行中のパズルを破棄して新しく始めますか？')) return;
+        if (gameActive && groups.size < pieces.length) {
+            showConfirm('進行中のパズルを破棄して新しく始めますか？', startGame);
+            return;
+        }
         startGame();
     });
     ui.shuffleBtn.addEventListener('click', shuffleGroups);
@@ -215,7 +217,7 @@ function puzzleOrigin() {
 // =====================================================================
 function loadImageFile(file) {
     if (!file.type.startsWith('image/')) {
-        alert('画像ファイルを選択してください。');
+        showToast('画像ファイルを選択してください。');
         return;
     }
     const url = URL.createObjectURL(file);
@@ -243,7 +245,7 @@ function loadImage(src, onSuccess, onFail) {
     };
     img.onerror = () => {
         if (onFail) onFail();
-        alert('画像の読み込みに失敗しました。');
+        showToast('画像の読み込みに失敗しました。');
     };
     img.src = src;
 }
@@ -914,6 +916,29 @@ function onComplete() {
 
 function hideModal() {
     ui.modal.classList.remove('show');
+}
+
+// ===== ページ内ダイアログ・通知（alert / confirm は埋め込み環境で使えないことがあるため） =====
+function showConfirm(message, onOk) {
+    const modal = $('confirmModal');
+    $('confirmText').textContent = message;
+    modal.classList.add('show');
+    const close = () => {
+        modal.classList.remove('show');
+        $('confirmOk').onclick = null;
+        $('confirmCancel').onclick = null;
+    };
+    $('confirmOk').onclick = () => { close(); onOk(); };
+    $('confirmCancel').onclick = close;
+}
+
+let toastTimer = null;
+function showToast(message) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => el.classList.remove('show'), 3000);
 }
 
 // =====================================================================

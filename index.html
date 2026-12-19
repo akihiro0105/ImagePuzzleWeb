@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>ジグソーパズル</title>
+    <meta name="claude:search" content="好きな画像からジグソーパズルを作って遊べるブラウザゲーム。画像を読み込み難易度を選ぶと、凸凹のあるピースに分割され、ドラッグで組み立てます。正しいピース同士は自動でくっつき、ヒント表示や回転モード、タイマーもあります。">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -72,6 +73,18 @@
             </div>
         </div>
     </div>
+
+    <div id="confirmModal" class="modal">
+        <div class="modal-content dialog">
+            <p id="confirmText"></p>
+            <div class="modal-buttons">
+                <button id="confirmOk" type="button" class="primary">はい</button>
+                <button id="confirmCancel" type="button">キャンセル</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast" role="status" aria-live="polite"></div>
 
     <script src="script.js"></script>
 </body>
