@@ -26,6 +26,7 @@ const ui = {
     imageFile: $('imageFile'),
     imageUrl: $('imageUrl'),
     loadUrlBtn: $('loadUrlBtn'),
+    pasteBtn: $('pasteBtn'),
     difficulty: $('difficulty'),
     pieceInfo: $('pieceInfo'),
     startBtn: $('startBtn'),
@@ -51,8 +52,9 @@ const ui = {
 // ===== State =====
 let viewW = 0, viewH = 0, dpr = 1;
 let image = null;          // 読み込んだ元画像
-let imageSrc = '';         // 完成モーダル用
-let imageObjectUrl = null; // ローカルファイルの ObjectURL（差し替え時に解放）
+let imageSrc = '';         // 読み込み中の画像のURL
+let gameImageSrc = '';     // プレイ中のパズルの画像URL（完成モーダル用）
+let imageObjectUrl = null; // ローカルファイル・貼り付け画像の ObjectURL
 let boardImage = null;     // 完成サイズに縮小した画像（ピース切り出し・ヒント用）
 
 let cols = 0, rows = 0;
@@ -104,6 +106,7 @@ function init() {
     ui.loadUrlBtn.addEventListener('click', loadImageUrl);
     ui.imageUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadImageUrl(); });
     setupDragAndDrop();
+    setupPaste();
 
     // ゲーム操作
     ui.difficulty.addEventListener('change', () => {
@@ -215,15 +218,18 @@ function puzzleOrigin() {
 // =====================================================================
 // 画像の読み込み
 // =====================================================================
-function loadImageFile(file) {
+function loadImageFile(file, message) {
     if (!file.type.startsWith('image/')) {
         showToast('画像ファイルを選択してください。');
         return;
     }
     const url = URL.createObjectURL(file);
     loadImage(url, () => {
-        if (imageObjectUrl) URL.revokeObjectURL(imageObjectUrl);
+        if (message) showToast(message);
+        const old = imageObjectUrl;
         imageObjectUrl = url;
+        // プレイ中のパズルが使っている画像は完成画面で表示するため残す
+        if (old && old !== gameImageSrc) URL.revokeObjectURL(old);
     }, () => URL.revokeObjectURL(url));
 }
 
@@ -248,6 +254,53 @@ function loadImage(src, onSuccess, onFail) {
         showToast('画像の読み込みに失敗しました。');
     };
     img.src = src;
+}
+
+// クリップボードの画像を取り出す（Ctrl+V / ⌘V / 長押しペースト）
+function setupPaste() {
+    document.addEventListener('paste', (e) => {
+        const items = [...(e.clipboardData?.items || [])];
+        const item = items.find((i) => i.kind === 'file' && i.type.startsWith('image/'));
+        if (item) {
+            const file = item.getAsFile();
+            if (file) {
+                e.preventDefault();
+                loadImageFile(file, '貼り付けた画像を読み込みました');
+            }
+            return;
+        }
+        // 入力欄以外に画像URLのテキストが貼り付けられた場合はURLとして読み込む
+        const t = e.target;
+        if (t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement) return;
+        const text = (e.clipboardData?.getData('text') || '').trim();
+        if (/^(https?:|data:image\/)/i.test(text)) {
+            e.preventDefault();
+            ui.imageUrl.value = text.startsWith('data:') ? '' : text;
+            loadImage(text);
+        }
+    });
+
+    ui.pasteBtn.addEventListener('click', pasteFromClipboard);
+}
+
+async function pasteFromClipboard() {
+    try {
+        if (!navigator.clipboard?.read) throw new Error('unsupported');
+        for (const item of await navigator.clipboard.read()) {
+            const type = item.types.find((t) => t.startsWith('image/'));
+            if (type) {
+                const blob = await item.getType(type);
+                loadImageFile(new File([blob], 'clipboard', { type }), '貼り付けた画像を読み込みました');
+                return;
+            }
+        }
+        showToast('クリップボードに画像がありません。');
+    } catch (_) {
+        const mac = /Mac|iPhone|iPad/.test(navigator.platform) || navigator.maxTouchPoints > 1;
+        showToast(navigator.maxTouchPoints > 1
+            ? '画像URL欄を長押しして「ペースト」で貼り付けてください。'
+            : `${mac ? '⌘' : 'Ctrl'}+V で画像を貼り付けてください。`);
+    }
 }
 
 function setupDragAndDrop() {
@@ -363,6 +416,10 @@ function startGame() {
     if (!image) return;
 
     hideModal();
+    if (gameImageSrc && gameImageSrc !== imageSrc && gameImageSrc.startsWith('blob:')) {
+        URL.revokeObjectURL(gameImageSrc);
+    }
+    gameImageSrc = imageSrc;
     const grid = calculateGrid(Number(ui.difficulty.value));
     cols = grid.c;
     rows = grid.r;
@@ -578,7 +635,7 @@ function drawIdleScreen(c) {
     } else {
         c.fillStyle = '#aaa';
         c.font = '18px sans-serif';
-        c.fillText('「画像を選択」または画像をドロップしてください', viewW / 2, viewH / 2);
+        c.fillText('「画像を選択」、画像のドロップ、または貼り付けで始めましょう', viewW / 2, viewH / 2);
     }
 }
 
@@ -908,7 +965,7 @@ function onComplete() {
     render();
     playCompleteSound();
 
-    ui.completeImage.src = imageSrc;
+    ui.completeImage.src = gameImageSrc;
     ui.clearTime.textContent = formatTime(timerElapsed);
     ui.clearPieces.textContent = pieces.length;
     setTimeout(() => ui.modal.classList.add('show'), 600);

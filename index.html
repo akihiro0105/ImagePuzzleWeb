@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>ジグソーパズル</title>
-    <meta name="claude:search" content="好きな画像からジグソーパズルを作って遊べるブラウザゲーム。画像を読み込み難易度を選ぶと、凸凹のあるピースに分割され、ドラッグで組み立てます。正しいピース同士は自動でくっつき、ヒント表示や回転モード、タイマーもあります。">
+    <meta name="claude:search" content="好きな画像からジグソーパズルを作って遊べるブラウザゲーム。画像を読み込み（ファイル選択・URL・ドラッグ＆ドロップ・貼り付け）難易度を選ぶと、凸凹のあるピースに分割され、ドラッグで組み立てます。正しいピース同士は自動でくっつき、ヒント表示や回転モード、タイマーもあります。">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -16,7 +16,8 @@
                     画像を選択
                     <input type="file" id="imageFile" accept="image/*">
                 </label>
-                <input type="text" id="imageUrl" placeholder="画像URL" inputmode="url">
+                <button id="pasteBtn" type="button" title="クリップボードの画像を使う（Ctrl+V / ⌘V でも貼り付け可）">貼り付け</button>
+                <input type="text" id="imageUrl" placeholder="画像URL / 貼り付け" inputmode="url">
                 <button id="loadUrlBtn" type="button">読込</button>
             </div>
 
