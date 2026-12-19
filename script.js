@@ -298,26 +298,72 @@ function noImageMessage(types) {
     return `画像が見つかりません。${how}${detail}`;
 }
 
-// クリップボードの画像を取り出す（「画像を貼り付け」ボタン / Ctrl+V / ⌘V）
+// クリップボードの画像を取り出す（「画像を貼り付け」ボタン / Ctrl+V / ⌘V / 予備の貼り付け枠）
 function setupPaste() {
+    const target = $('pasteTarget');
+
     document.addEventListener('paste', (e) => {
         const dt = e.clipboardData;
-        e.preventDefault();
+        const inSheet = target.contains(e.target);
         const file = extractImageFile(dt);
-        if (file) {
-            loadImageFile(file, PASTED);
-            return;
-        }
-        const url = dt && findImageUrl({
+        const url = !file && dt && findImageUrl({
             html: dt.getData('text/html'),
             uriList: dt.getData('text/uri-list'),
             text: dt.getData('text/plain'),
         });
-        if (url) loadImage(url, () => showToast(PASTED));
-        else showToast(noImageMessage(dt ? [...dt.types] : []), 8000);
+        if (file || url || !inSheet) e.preventDefault();
+
+        if (file) {
+            closePasteSheet();
+            loadImageFile(file, PASTED);
+        } else if (url) {
+            closePasteSheet();
+            loadImage(url, () => showToast(PASTED));
+        } else if (inSheet) {
+            // 画像データを渡してこないブラウザ向け: 枠に貼り付けられた <img> から読み込む
+            setTimeout(() => {
+                const img = target.querySelector('img[src]');
+                const src = img && img.getAttribute('src');
+                resetPasteTarget();
+                if (src) {
+                    closePasteSheet();
+                    loadImage(src, () => showToast(PASTED));
+                } else {
+                    showToast(noImageMessage(dt ? [...dt.types] : []), 8000);
+                }
+            }, 60);
+        } else {
+            showToast(noImageMessage(dt ? [...dt.types] : []), 8000);
+        }
+    });
+
+    // 枠には画像の貼り付け以外を入力させない
+    target.addEventListener('beforeinput', (e) => {
+        if (e.inputType !== 'insertFromPaste') e.preventDefault();
+    });
+    $('pasteCancel').addEventListener('click', closePasteSheet);
+    $('pasteModal').addEventListener('click', (e) => {
+        if (e.target.id === 'pasteModal') closePasteSheet();
     });
 
     ui.pasteBtn.addEventListener('click', pasteFromClipboard);
+}
+
+function resetPasteTarget() {
+    $('pasteTarget').textContent = 'ここを長押し';
+}
+
+function openPasteSheet() {
+    resetPasteTarget();
+    $('pasteModal').classList.add('show');
+    $('pasteTarget').focus({ preventScroll: true });
+}
+
+function closePasteSheet() {
+    const modal = $('pasteModal');
+    if (!modal.classList.contains('show')) return;
+    modal.classList.remove('show');
+    $('pasteTarget').blur();
 }
 
 async function pasteFromClipboard() {
@@ -327,6 +373,10 @@ async function pasteFromClipboard() {
         items = await navigator.clipboard.read();
     } catch (_) {
         // 読み取りが許可されなかった場合など
+        if (navigator.maxTouchPoints > 1) {
+            openPasteSheet();
+            return;
+        }
         const mac = /Mac|iPhone|iPad/.test(navigator.platform);
         showToast(navigator.maxTouchPoints > 1
             ? 'クリップボードを読み取れませんでした。ボタンを押した後に表示される「ペースト」を押してください。'
@@ -366,6 +416,12 @@ async function pasteFromClipboard() {
         }
     }
 
+    // iPad などでは、埋め込み表示のときにボタンからは画像を受け取れないことがある。
+    // 長押しの「ペースト」は別の経路で画像を受け取れるので、貼り付け枠を出す
+    if (navigator.maxTouchPoints > 1 && !allTypes.some((t) => t.startsWith('text/'))) {
+        openPasteSheet();
+        return;
+    }
     showToast(noImageMessage(allTypes), 8000);
 }
 

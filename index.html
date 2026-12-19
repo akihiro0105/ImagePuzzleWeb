@@ -91,6 +91,18 @@
         </div>
     </div>
 
+    <!-- 「画像を貼り付け」ボタンでクリップボードを読めなかったとき（埋め込み表示の iPad など）の予備の貼り付け先 -->
+    <div id="pasteModal" class="modal">
+        <div class="alert paste-sheet">
+            <p>下の枠を長押しして<br>「ペースト」を選んでください</p>
+            <div id="pasteTarget" contenteditable="true" inputmode="none" role="textbox" aria-label="ここに画像を貼り付け"
+                autocapitalize="off" autocorrect="off" spellcheck="false">ここを長押し</div>
+            <div class="alert-buttons">
+                <button id="pasteCancel" type="button">キャンセル</button>
+            </div>
+        </div>
+    </div>
+
     <script src="script.js"></script>
 </body>
 </html>
