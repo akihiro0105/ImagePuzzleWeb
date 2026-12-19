@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <title>ジグソーパズル</title>
-    <meta name="claude:search" content="好きな画像からジグソーパズルを作って遊べるブラウザゲーム。コピーした画像を貼り付けて難易度を選ぶと、凸凹のあるピースに分割され、ドラッグで組み立てます。正しいピース同士は自動でくっつき、ヒント表示や回転モード、タイマーもあります。">
+    <meta name="claude:search" content="好きな画像からジグソーパズルを作って遊べるブラウザゲーム。コピーした画像を貼り付けてピース数を選ぶと、凸凹のあるピースに分割され、ドラッグで組み立てます。正しいピース同士は自動でくっつき、ヒント表示や回転モード、タイマーもあります。">
     <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -18,15 +18,18 @@
             <div class="sep"></div>
 
             <div class="group">
-                <select id="difficulty" title="難易度（画像の縦横比に合わせて分割数を自動計算します）">
-                    <option value="12">とても簡単</option>
-                    <option value="24">簡単</option>
-                    <option value="48" selected>普通</option>
-                    <option value="80">難しい</option>
-                    <option value="150">とても難しい</option>
-                    <option value="300">エキスパート</option>
+                <label for="difficulty">ピース数</label>
+                <select id="difficulty" title="画像の縦横比に合わせて、指定した数に近い分割を自動計算します">
+                    <option value="12">12ピース</option>
+                    <option value="24">24ピース</option>
+                    <option value="36">36ピース</option>
+                    <option value="48" selected>48ピース</option>
+                    <option value="70">70ピース</option>
+                    <option value="100">100ピース</option>
+                    <option value="150">150ピース</option>
+                    <option value="200">200ピース</option>
+                    <option value="300">300ピース</option>
                 </select>
-                <span id="pieceInfo" class="badge">-</span>
                 <button id="startBtn" type="button" class="primary" disabled>開始</button>
                 <button id="shuffleBtn" type="button" disabled title="つながったピースは保ったまま散らばらせます">シャッフル</button>
             </div>

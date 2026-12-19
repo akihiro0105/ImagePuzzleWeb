@@ -25,7 +25,6 @@ const board = $('board');
 const ui = {
     pasteBtn: $('pasteBtn'),
     difficulty: $('difficulty'),
-    pieceInfo: $('pieceInfo'),
     startBtn: $('startBtn'),
     shuffleBtn: $('shuffleBtn'),
     ghostToggle: $('ghostToggle'),
@@ -326,13 +325,16 @@ function calculateGrid(target) {
     return { c, r };
 }
 
+// 選択肢の表示を、読み込んだ画像での実際のピース数と分割に更新する
 function updatePieceInfo() {
-    if (!image) {
-        ui.pieceInfo.textContent = '-';
-        return;
+    for (const o of ui.difficulty.options) {
+        if (!image) {
+            o.textContent = `${o.value}ピース`;
+            continue;
+        }
+        const { c, r } = calculateGrid(Number(o.value));
+        o.textContent = `${c * r}ピース（${c}×${r}）`;
     }
-    const { c, r } = calculateGrid(Number(ui.difficulty.value));
-    ui.pieceInfo.textContent = `${c}×${r} = ${c * r}ピース`;
 }
 
 // =====================================================================
@@ -616,7 +618,7 @@ function drawIdleScreen(c) {
         c.restore();
         c.fillStyle = '#ddd';
         c.font = 'bold 16px sans-serif';
-        c.fillText('難易度を選んで「開始」を押してください', viewW / 2, (viewH + h) / 2 + 8);
+        c.fillText('ピース数を選んで「開始」を押してください', viewW / 2, (viewH + h) / 2 + 8);
     } else {
         c.fillStyle = '#aaa';
         c.font = '18px sans-serif';
