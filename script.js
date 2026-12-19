@@ -23,10 +23,8 @@ const canvas = $('gameCanvas');
 const ctx = canvas.getContext('2d');
 const board = $('board');
 const ui = {
-    imageFile: $('imageFile'),
-    imageUrl: $('imageUrl'),
-    loadUrlBtn: $('loadUrlBtn'),
     pasteBtn: $('pasteBtn'),
+    pasteArea: $('pasteArea'),
     difficulty: $('difficulty'),
     pieceInfo: $('pieceInfo'),
     startBtn: $('startBtn'),
@@ -98,13 +96,6 @@ function init() {
     }
 
     // 画像
-    ui.imageFile.addEventListener('change', (e) => {
-        const file = e.target.files[0];
-        if (file) loadImageFile(file);
-        e.target.value = '';
-    });
-    ui.loadUrlBtn.addEventListener('click', loadImageUrl);
-    ui.imageUrl.addEventListener('keydown', (e) => { if (e.key === 'Enter') loadImageUrl(); });
     setupDragAndDrop();
     setupPaste();
 
@@ -220,7 +211,7 @@ function puzzleOrigin() {
 // =====================================================================
 function loadImageFile(file, message) {
     if (!file.type.startsWith('image/')) {
-        showToast('画像ファイルを選択してください。');
+        showToast('画像ではないため読み込めません。');
         return;
     }
     const url = URL.createObjectURL(file);
@@ -233,24 +224,9 @@ function loadImageFile(file, message) {
     }, () => URL.revokeObjectURL(url));
 }
 
-function loadImageUrl() {
-    const url = ui.imageUrl.value.trim();
-    if (!url) return;
-    loadImage(url);
-}
-
 function loadImage(src, onSuccess, onFail) {
     const img = new Image();
-    let blockedByPolicy = false;
-    // 表示環境のセキュリティ設定（CSP）で外部画像が止められたかを検出
-    const onViolation = (e) => {
-        if (e.blockedURI && src.startsWith(e.blockedURI)) blockedByPolicy = true;
-    };
-    document.addEventListener('securitypolicyviolation', onViolation);
-    const cleanup = () => document.removeEventListener('securitypolicyviolation', onViolation);
-
     img.onload = () => {
-        cleanup();
         if (onSuccess) onSuccess();
         image = img;
         imageSrc = src;
@@ -259,71 +235,42 @@ function loadImage(src, onSuccess, onFail) {
         if (!gameActive) render();
     };
     img.onerror = () => {
-        // violation イベントは onerror の直後に届くことがあるため少し待つ
-        setTimeout(() => {
-            cleanup();
-            if (onFail) onFail();
-            if (blockedByPolicy) {
-                const how = navigator.maxTouchPoints > 1
-                    ? '画像を長押しして「コピー」してから貼り付ける'
-                    : '画像を右クリック→「画像をコピー」してから貼り付ける';
-                showToast('この表示環境ではインターネット上の画像をURLで読み込めません。' +
-                    `${how}か、保存して「画像を選択」してください。`, 8000);
-            } else if (/^https?:/i.test(src)) {
-                showToast('画像を読み込めませんでした。URLが画像そのもの（.jpg / .png など）を指しているか確認してください。', 6000);
-            } else {
-                showToast('画像の読み込みに失敗しました。');
-            }
-        }, 50);
+        if (onFail) onFail();
+        showToast('画像の読み込みに失敗しました。');
     };
     img.src = src;
 }
 
-// 貼り付け・ドロップされたデータから画像（ファイル / <img> の URL / URL テキスト）を取り出す
-function extractImage(dt, { allowPlainText = true } = {}) {
+// 貼り付け・ドロップされたデータから画像データを取り出す
+function extractImageFile(dt) {
     if (!dt) return null;
-    const file = [...(dt.files || [])].find((f) => f.type.startsWith('image/')) ||
-        [...(dt.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile();
-    if (file) return { file };
-
-    // Web ページからのコピー・ドラッグでは HTML の <img src> として渡されることが多い
-    const html = dt.getData('text/html');
-    if (html) {
-        const img = new DOMParser().parseFromString(html, 'text/html').querySelector('img[src]');
-        const url = img && img.getAttribute('src');
-        if (url && /^(https?:|data:image\/)/i.test(url)) return { url };
-    }
-
-    const uriList = (dt.getData('text/uri-list') || '').split(/\r?\n/).find((l) => l && !l.startsWith('#'));
-    if (uriList && /^(https?:|data:image\/)/i.test(uriList.trim())) return { url: uriList.trim() };
-
-    if (allowPlainText) {
-        const text = (dt.getData('text/plain') || dt.getData('text') || '').trim();
-        if (/^(https?:\/\/\S+|data:image\/\S+)$/i.test(text)) return { url: text };
-    }
-    return null;
+    return [...(dt.files || [])].find((f) => f.type.startsWith('image/')) ||
+        [...(dt.items || [])].find((i) => i.kind === 'file' && i.type.startsWith('image/'))?.getAsFile() ||
+        null;
 }
 
-function loadExtracted(found, message) {
-    if (found.file) {
-        loadImageFile(found.file, message);
-    } else {
-        if (!found.url.startsWith('data:')) ui.imageUrl.value = found.url;
-        loadImage(found.url, () => showToast(message));
-    }
+function noImageMessage() {
+    return navigator.maxTouchPoints > 1
+        ? '画像データが見つかりません。画像を長押しして「コピー」してから貼り付けてください。'
+        : '画像データが見つかりません。画像を右クリック→「画像をコピー」してから貼り付けてください。';
 }
 
 // クリップボードの画像を取り出す（Ctrl+V / ⌘V / 長押しペースト）
 function setupPaste() {
     document.addEventListener('paste', (e) => {
-        const t = e.target;
-        const inInput = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement;
-        // 入力欄へのただの文字の貼り付けは通常どおり（画像や <img> を含む場合だけ横取り）
-        const found = extractImage(e.clipboardData, { allowPlainText: !inInput });
-        if (!found) return;
-        e.preventDefault();
-        loadExtracted(found, '貼り付けた画像を読み込みました');
+        const file = extractImageFile(e.clipboardData);
+        const toPasteArea = e.target === ui.pasteArea;
+        if (file) {
+            e.preventDefault();
+            loadImageFile(file, '貼り付けた画像を読み込みました');
+        } else if (toPasteArea || !(e.target instanceof HTMLInputElement)) {
+            e.preventDefault();
+            showToast(noImageMessage(), 6000);
+        }
+        if (toPasteArea) ui.pasteArea.blur();
     });
+    // 貼り付け欄には文字を入れない（iPad の長押しペースト用の受け口）
+    ui.pasteArea.addEventListener('input', () => { ui.pasteArea.value = ''; });
 
     ui.pasteBtn.addEventListener('click', pasteFromClipboard);
 }
@@ -343,36 +290,33 @@ async function pasteFromClipboard() {
     } catch (_) {
         const mac = /Mac|iPhone|iPad/.test(navigator.platform) || navigator.maxTouchPoints > 1;
         showToast(navigator.maxTouchPoints > 1
-            ? '画像URL欄を長押しして「ペースト」で貼り付けてください。'
+            ? '「ここに貼り付け」欄を長押しして「ペースト」を選んでください。'
             : `${mac ? '⌘' : 'Ctrl'}+V で画像を貼り付けてください。`);
     }
 }
 
 function setupDragAndDrop() {
     let depth = 0;
-    const accepts = (e) => {
-        const types = [...(e.dataTransfer?.types || [])];
-        return types.includes('Files') || types.includes('text/uri-list') || types.includes('text/html');
-    };
+    const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
     window.addEventListener('dragenter', (e) => {
-        if (!accepts(e)) return;
+        if (!hasFiles(e)) return;
         e.preventDefault();
         depth++;
         board.classList.add('drop-target');
     });
-    window.addEventListener('dragover', (e) => { if (accepts(e)) e.preventDefault(); });
+    window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
     window.addEventListener('dragleave', () => {
         depth = Math.max(0, depth - 1);
         if (depth === 0) board.classList.remove('drop-target');
     });
     window.addEventListener('drop', (e) => {
-        if (!accepts(e)) return;
+        if (!hasFiles(e)) return;
         e.preventDefault();
         depth = 0;
         board.classList.remove('drop-target');
-        const found = extractImage(e.dataTransfer);
-        if (found) loadExtracted(found, '画像を読み込みました');
-        else showToast('ドロップされたデータから画像が見つかりませんでした。');
+        const file = extractImageFile(e.dataTransfer);
+        if (file) loadImageFile(file, '画像を読み込みました');
+        else showToast('画像ではないため読み込めません。');
     });
 }
 
@@ -684,7 +628,10 @@ function drawIdleScreen(c) {
     } else {
         c.fillStyle = '#aaa';
         c.font = '18px sans-serif';
-        c.fillText('「画像を選択」、画像のドロップ、または貼り付けで始めましょう', viewW / 2, viewH / 2);
+        const key = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘V' : 'Ctrl+V';
+        c.fillText(navigator.maxTouchPoints > 1
+            ? 'コピーした画像を「ここに貼り付け」欄に貼り付けてください'
+            : `コピーした画像を ${key} で貼り付けてください`, viewW / 2, viewH / 2);
     }
 }
 

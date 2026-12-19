@@ -77,7 +77,6 @@ body {
 
 button,
 select,
-.file-btn,
 #toolbar input[type="text"] {
     font: inherit;
     font-size: 12px;
@@ -90,13 +89,11 @@ select,
 }
 
 button,
-select,
-.file-btn {
+select {
     cursor: pointer;
 }
 
-button:hover:not(:disabled),
-.file-btn:hover {
+button:hover:not(:disabled) {
     background: #4a5061;
 }
 
@@ -115,13 +112,10 @@ button.primary:hover:not(:disabled) {
     background: linear-gradient(135deg, #f05670, #ff7b7b);
 }
 
-.file-btn input[type="file"] {
-    display: none;
-}
-
 #toolbar input[type="text"] {
-    width: 150px;
+    width: 120px;
     background: #2a2e39;
+    caret-color: transparent;
 }
 
 #toolbar input[type="range"] {
@@ -304,13 +298,12 @@ button.primary:hover:not(:disabled) {
 
     button,
     select,
-    .file-btn,
     #toolbar input[type="text"] {
         font-size: 11px;
         padding: 3px 6px;
     }
 
     #toolbar input[type="text"] {
-        width: 110px;
+        width: 96px;
     }
 }
